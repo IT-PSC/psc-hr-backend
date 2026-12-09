@@ -74,6 +74,131 @@ export class UpdateOnboardingTaskDto {
   @IsOptional()
   @IsString()
   dueDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  priority?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  weight?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  required?: boolean;
+}
+
+export class CreateOnboardingTaskDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  title!: string;
+
+  @ApiPropertyOptional({ default: 'hr' })
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  assigneeId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  dueDate?: string;
+
+  @ApiPropertyOptional({ default: 'medium' })
+  @IsOptional()
+  @IsString()
+  priority?: string;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  required?: boolean;
+
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @IsInt()
+  weight?: number;
+}
+
+export class CreateOnboardingTrainingDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  title!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiProperty({ example: '2026-12-10T09:00:00' })
+  @IsString()
+  scheduledAt!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  location?: string;
+
+  @ApiPropertyOptional({ enum: ['scheduled', 'attended', 'missed'] })
+  @IsOptional()
+  @IsString()
+  attendance?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  facilitatorId?: string;
+}
+
+export class UpdateOnboardingTrainingDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  description?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  scheduledAt?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  location?: string | null;
+
+  @ApiPropertyOptional({ enum: ['scheduled', 'attended', 'missed'] })
+  @IsOptional()
+  @IsString()
+  attendance?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  facilitatorId?: string | null;
 }
 
 export class UpsertTemplateDto {

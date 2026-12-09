@@ -13,6 +13,8 @@ import {
   CreateBenefitPlanDto,
   EnrollBenefitDto,
   ReturnAssetDto,
+  UpdateAssetDto,
+  UpdateBenefitPlanDto,
 } from './dto/benefits-assets.dto';
 
 @Injectable()
@@ -68,6 +70,50 @@ export class BenefitsAssetsService {
       type: row.type,
       provider: row.provider ?? undefined,
     };
+  }
+
+  async updatePlan(
+    id: string,
+    dto: UpdateBenefitPlanDto,
+    payload: JwtPayload,
+  ) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'benefits', 'edit')) {
+      throw new ForbiddenException('Missing permission: benefits:edit');
+    }
+    const existing = await this.prisma.benefitPlan.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Benefit plan not found');
+    const row = await this.prisma.benefitPlan.update({
+      where: { id },
+      data: {
+        name: dto.name,
+        nameKm: dto.nameKm === undefined ? undefined : dto.nameKm,
+        type: dto.type,
+        provider: dto.provider === undefined ? undefined : dto.provider,
+      },
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      nameKm: row.nameKm ?? undefined,
+      type: row.type,
+      provider: row.provider ?? undefined,
+    };
+  }
+
+  async deletePlan(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'benefits', 'edit')) {
+      throw new ForbiddenException('Missing permission: benefits:edit');
+    }
+    const existing = await this.prisma.benefitPlan.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Benefit plan not found');
+    await this.prisma.benefitPlan.delete({ where: { id } });
+    return { id, deleted: true };
   }
 
   async listEnrollments(payload: JwtPayload) {
@@ -216,6 +262,56 @@ export class BenefitsAssetsService {
       },
     });
     return this.mapAsset(row);
+  }
+
+  async updateAsset(id: string, dto: UpdateAssetDto, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'assets', 'edit')) {
+      throw new ForbiddenException('Missing permission: assets:edit');
+    }
+    const existing = await this.prisma.companyAsset.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Asset not found');
+    if (
+      dto.status &&
+      !['available', 'assigned', 'maintenance', 'retired'].includes(dto.status)
+    ) {
+      throw new BadRequestException(`Invalid asset status: ${dto.status}`);
+    }
+    if (dto.status === 'available' && existing.assignedToId) {
+      throw new BadRequestException(
+        'Return the asset before marking it available via status update',
+      );
+    }
+    const row = await this.prisma.companyAsset.update({
+      where: { id },
+      data: {
+        name: dto.name,
+        tag: dto.tag,
+        category: dto.category,
+        purchaseDate:
+          dto.purchaseDate === undefined ? undefined : dto.purchaseDate,
+        status: dto.status,
+      },
+    });
+    return this.mapAsset(row);
+  }
+
+  async deleteAsset(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'assets', 'edit')) {
+      throw new ForbiddenException('Missing permission: assets:edit');
+    }
+    const existing = await this.prisma.companyAsset.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Asset not found');
+    if (existing.status === 'assigned') {
+      throw new BadRequestException('Return the asset before deleting');
+    }
+    await this.prisma.companyAsset.delete({ where: { id } });
+    return { id, deleted: true };
   }
 
   async assignAsset(id: string, dto: AssignAssetDto, payload: JwtPayload) {

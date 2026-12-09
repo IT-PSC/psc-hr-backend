@@ -55,6 +55,8 @@ async function main() {
   await prisma.finSetupConfig.deleteMany();
   await prisma.apDailyIngredient.deleteMany();
   await prisma.apPettyCash.deleteMany();
+  await prisma.apPayment.deleteMany();
+  await prisma.apFund.deleteMany();
   await prisma.apCatalogueItem.deleteMany();
   await prisma.apSetupConfig.deleteMany();
   await prisma.complianceItem.deleteMany();
@@ -761,6 +763,30 @@ async function main() {
       checkerEmployeeId: financeEmp.id,
       approverEmployeeId: adminEmp.id,
       defaultBranchCode: 'HQ',
+    },
+  });
+  await prisma.apFund.create({
+    data: {
+      id: 'ap-fund-bank',
+      name: 'HQ Operating Bank',
+      kind: 'bank',
+      currency: 'USD',
+      balance: 10000,
+      ownerEmployeeId: financeEmp.id,
+      branchId: hq.id,
+      active: true,
+    },
+  });
+  await prisma.apFund.create({
+    data: {
+      id: 'ap-fund-petty',
+      name: 'HQ Petty Cash',
+      kind: 'petty_cash',
+      currency: 'USD',
+      balance: 500,
+      ownerEmployeeId: financeEmp.id,
+      branchId: hq.id,
+      active: true,
     },
   });
   await prisma.finCustomer.create({

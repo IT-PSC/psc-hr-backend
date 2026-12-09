@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -183,4 +184,171 @@ export class UpdateApSetupDto {
   @IsOptional()
   @IsString()
   defaultBranchCode?: string;
+}
+
+export class CreateApFundDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  name!: string;
+
+  @ApiProperty({ enum: ['bank', 'petty_cash'], default: 'bank' })
+  @IsIn(['bank', 'petty_cash'])
+  kind!: string;
+
+  @ApiProperty({ enum: ['USD', 'KHR'], default: 'USD' })
+  @IsIn(['USD', 'KHR'])
+  currency!: string;
+
+  @ApiProperty({ example: 1000 })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  balance!: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  ownerEmployeeId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  branchId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+}
+
+export class UpdateApFundDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @ApiPropertyOptional({ enum: ['bank', 'petty_cash'] })
+  @IsOptional()
+  @IsIn(['bank', 'petty_cash'])
+  kind?: string;
+
+  @ApiPropertyOptional({ enum: ['USD', 'KHR'] })
+  @IsOptional()
+  @IsIn(['USD', 'KHR'])
+  currency?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  balance?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  ownerEmployeeId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  branchId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class CreateApSupplierDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  name!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  nameKm?: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  bankName!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  accountNumber!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  accountName!: string;
+
+  @ApiPropertyOptional({ enum: ['USD', 'KHR'], default: 'USD' })
+  @IsOptional()
+  @IsIn(['USD', 'KHR'])
+  currency?: string;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class UpdateApSupplierDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  nameKm?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  bankName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  accountNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  accountName?: string;
+
+  @ApiPropertyOptional({ enum: ['USD', 'KHR'] })
+  @IsOptional()
+  @IsIn(['USD', 'KHR'])
+  currency?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class CreateApFxRateDto {
+  @ApiProperty({ example: 4100 })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  khrPerUsd!: number;
+
+  @ApiPropertyOptional({ default: 'manual' })
+  @IsOptional()
+  @IsString()
+  source?: string;
 }

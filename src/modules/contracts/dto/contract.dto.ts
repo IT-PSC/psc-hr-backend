@@ -1,5 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MinLength,
+} from 'class-validator';
 
 export class CreateContractDto {
   @ApiProperty()
@@ -95,6 +101,23 @@ export class UpdateContractDto {
   @IsOptional()
   @IsString()
   status?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  managerRecommendRenew?: boolean | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  managerRecommendBy?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'ISO timestamp; server sets when omit and recommend is set',
+  })
+  @IsOptional()
+  @IsString()
+  managerRecommendAt?: string | null;
 }
 
 export class ContractListQueryDto {
@@ -107,4 +130,59 @@ export class ContractListQueryDto {
   @IsOptional()
   @IsString()
   status?: string;
+}
+
+export class CreateContractTemplateDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  name!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  nameKm?: string;
+
+  @ApiPropertyOptional({ default: 'fixed' })
+  @IsOptional()
+  @IsString()
+  contractType?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  bodyEn?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  bodyKm?: string;
+}
+
+export class UpdateContractTemplateDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  nameKm?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  contractType?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  bodyEn?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  bodyKm?: string;
 }

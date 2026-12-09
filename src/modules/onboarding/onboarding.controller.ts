@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -12,9 +13,12 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
 import type { JwtPayload } from '../../common/roles/types';
 import {
+  CreateOnboardingTaskDto,
+  CreateOnboardingTrainingDto,
   StartOnboardingDto,
   UpdateOnboardingCaseDto,
   UpdateOnboardingTaskDto,
+  UpdateOnboardingTrainingDto,
   UpsertTemplateDto,
 } from './dto/onboarding.dto';
 import { OnboardingService } from './onboarding.service';
@@ -53,6 +57,13 @@ export class OnboardingController {
     return this.onboarding.upsertTemplate(dto, user, id);
   }
 
+  @Delete('templates/:id')
+  @RequirePermission('onboarding', 'edit')
+  @ApiOperation({ summary: 'Delete onboarding template' })
+  deleteTemplate(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.onboarding.deleteTemplate(id, user);
+  }
+
   @Get('cases')
   @RequirePermission('onboarding', 'view')
   @ApiOperation({ summary: 'List onboarding cases' })
@@ -85,6 +96,17 @@ export class OnboardingController {
     return this.onboarding.updateCase(id, dto, user);
   }
 
+  @Post('cases/:id/tasks')
+  @RequirePermission('onboarding', 'edit')
+  @ApiOperation({ summary: 'Add a task to an onboarding case' })
+  createTask(
+    @Param('id') id: string,
+    @Body() dto: CreateOnboardingTaskDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.onboarding.createTask(id, dto, user);
+  }
+
   @Patch('tasks/:id')
   @RequirePermission('onboarding', 'view')
   @ApiOperation({ summary: 'Update onboarding task status' })
@@ -94,6 +116,42 @@ export class OnboardingController {
     @CurrentUser() user: JwtPayload,
   ) {
     return this.onboarding.updateTask(id, dto, user);
+  }
+
+  @Get('trainings')
+  @RequirePermission('onboarding', 'view')
+  @ApiOperation({ summary: 'List onboarding orientation/training sessions' })
+  listTrainings(@CurrentUser() user: JwtPayload) {
+    return this.onboarding.listTrainings(user);
+  }
+
+  @Post('cases/:id/trainings')
+  @RequirePermission('onboarding', 'edit')
+  @ApiOperation({ summary: 'Create orientation/training for a case' })
+  createTraining(
+    @Param('id') id: string,
+    @Body() dto: CreateOnboardingTrainingDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.onboarding.createTraining(id, dto, user);
+  }
+
+  @Patch('trainings/:id')
+  @RequirePermission('onboarding', 'edit')
+  @ApiOperation({ summary: 'Update orientation/training session' })
+  updateTraining(
+    @Param('id') id: string,
+    @Body() dto: UpdateOnboardingTrainingDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.onboarding.updateTraining(id, dto, user);
+  }
+
+  @Delete('trainings/:id')
+  @RequirePermission('onboarding', 'edit')
+  @ApiOperation({ summary: 'Delete orientation/training session' })
+  deleteTraining(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.onboarding.deleteTraining(id, user);
   }
 
   /** Back-compat */

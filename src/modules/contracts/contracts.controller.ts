@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -14,7 +15,9 @@ import type { JwtPayload } from '../../common/roles/types';
 import {
   ContractListQueryDto,
   CreateContractDto,
+  CreateContractTemplateDto,
   UpdateContractDto,
+  UpdateContractTemplateDto,
 } from './dto/contract.dto';
 import { ContractsService } from './contracts.service';
 
@@ -29,6 +32,30 @@ export class ContractsController {
   @ApiOperation({ summary: 'List contract templates' })
   templates() {
     return this.contracts.listTemplates();
+  }
+
+  @Post('templates')
+  @RequirePermission('contracts', 'create')
+  @ApiOperation({ summary: 'Create contract template' })
+  createTemplate(@Body() dto: CreateContractTemplateDto) {
+    return this.contracts.createTemplate(dto);
+  }
+
+  @Patch('templates/:id')
+  @RequirePermission('contracts', 'edit')
+  @ApiOperation({ summary: 'Update contract template' })
+  updateTemplate(
+    @Param('id') id: string,
+    @Body() dto: UpdateContractTemplateDto,
+  ) {
+    return this.contracts.updateTemplate(id, dto);
+  }
+
+  @Delete('templates/:id')
+  @RequirePermission('contracts', 'edit')
+  @ApiOperation({ summary: 'Delete contract template' })
+  deleteTemplate(@Param('id') id: string) {
+    return this.contracts.deleteTemplate(id);
   }
 
   @Get()

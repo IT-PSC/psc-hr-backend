@@ -23,6 +23,29 @@ export class CreateBenefitPlanDto {
   provider?: string;
 }
 
+export class UpdateBenefitPlanDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  nameKm?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  type?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  provider?: string | null;
+}
+
 export class EnrollBenefitDto {
   @ApiProperty()
   @IsString()
@@ -53,6 +76,37 @@ export class CreateAssetDto {
   @IsOptional()
   @IsString()
   purchaseDate?: string;
+}
+
+export class UpdateAssetDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  tag?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  purchaseDate?: string | null;
+
+  @ApiPropertyOptional({
+    enum: ['available', 'assigned', 'maintenance', 'retired'],
+  })
+  @IsOptional()
+  @IsString()
+  status?: string;
 }
 
 export class AssignAssetDto {

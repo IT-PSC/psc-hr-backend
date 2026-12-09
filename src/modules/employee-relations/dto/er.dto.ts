@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Allow } from 'class-validator';
 import {
   IsArray,
   IsBoolean,
@@ -55,6 +56,13 @@ export class CreateErCaseDto {
   @IsOptional()
   @IsString()
   dueDate?: string;
+
+  @ApiPropertyOptional({
+    description: 'Extra payload (e.g. disciplinary fields)',
+  })
+  @IsOptional()
+  @Allow()
+  meta?: Record<string, unknown>;
 }
 
 export class UpdateErCaseDto {
@@ -82,6 +90,43 @@ export class UpdateErCaseDto {
   @IsOptional()
   @IsString()
   dueDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  subject?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional({
+    description: 'Extra payload (e.g. disciplinary fields)',
+  })
+  @IsOptional()
+  @Allow()
+  meta?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  notes?: unknown[];
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  attachments?: unknown[];
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  timeline?: unknown[];
 }
 
 const RELATED = ['complaint', 'grievance', 'conflict', 'disciplinary'] as const;

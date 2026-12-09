@@ -7,10 +7,15 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { money, rethrowUnique } from '../finance/money';
 import {
+  CreateApFundDto,
+  CreateApFxRateDto,
+  CreateApSupplierDto,
   CreateCatalogueDto,
   CreateDailyIngredientDto,
   CreatePettyCashDto,
+  UpdateApFundDto,
   UpdateApSetupDto,
+  UpdateApSupplierDto,
   UpdateCatalogueDto,
   UpdateDailyIngredientDto,
 } from './dto/ap-specialty.dto';
@@ -132,24 +137,124 @@ export class ApSpecialtyService {
   }
 
   async createPettyCash(dto: CreatePettyCashDto, recordedById?: string) {
+    const currency = dto.currency ?? 'USD';
+    const amount = money(dto.amount);
+    if (dto.fundId) {
+      const fund = await this.prisma.apFund.findUnique({
+        where: { id: dto.fundId },
+      });
+      if (!fund || !fund.active) {
+        throw new NotFoundException('Fund not found or inactive');
+      }
+      if (fund.kind !== 'petty_cash') {
+        throw new BadRequestException('Select an A/P petty-cash fund');
+      }
+      if (fund.currency !== currency) {
+        throw new BadRequestException(
+          'Fund currency must match payment currency',
+        );
+      }
+      if (money(fund.balance) < amount) {
+        throw new BadRequestException('Insufficient petty-cash balance');
+      }
+    }
+
     try {
-      const row = await this.prisma.apPettyCash.create({
-        data: {
-          reference: dto.reference.trim(),
-          branchId: dto.branchId,
-          paidAt: dto.paidAt,
-          currency: dto.currency ?? 'USD',
-          amount: money(dto.amount),
-          fundId: dto.fundId,
-          receiptRef: dto.receiptRef,
-          description: dto.description,
-          recordedById,
-        },
+      const row = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.apPettyCash.create({
+          data: {
+            reference: dto.reference.trim(),
+            branchId: dto.branchId,
+            paidAt: dto.paidAt,
+            currency,
+            amount,
+            fundId: dto.fundId,
+            receiptRef: dto.receiptRef,
+            description: dto.description,
+            recordedById,
+          },
+        });
+        if (dto.fundId) {
+          const fund = await tx.apFund.findUniqueOrThrow({
+            where: { id: dto.fundId },
+          });
+          await tx.apFund.update({
+            where: { id: dto.fundId },
+            data: { balance: money(fund.balance) - amount },
+          });
+        }
+        return created;
       });
       return this.mapPetty(row);
     } catch (error) {
       rethrowUnique(error, 'Petty cash reference already exists');
     }
+  }
+
+  // ── Funds ─────────────────────────────────────────────────────
+
+  async listFunds(active?: string, kind?: string) {
+    const where: Prisma.ApFundWhereInput = {};
+    if (active === 'true') where.active = true;
+    if (active === 'false') where.active = false;
+    if (kind) where.kind = kind;
+    const rows = await this.prisma.apFund.findMany({
+      where,
+      orderBy: { name: 'asc' },
+    });
+    return { items: rows.map((row) => this.mapFund(row)) };
+  }
+
+  async getFund(id: string) {
+    const row = await this.prisma.apFund.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Fund not found');
+    return this.mapFund(row);
+  }
+
+  async createFund(dto: CreateApFundDto) {
+    const row = await this.prisma.apFund.create({
+      data: {
+        id: dto.id,
+        name: dto.name.trim(),
+        kind: dto.kind,
+        currency: dto.currency,
+        balance: money(dto.balance),
+        ownerEmployeeId: dto.ownerEmployeeId,
+        branchId: dto.branchId,
+        active: dto.active ?? true,
+      },
+    });
+    return this.mapFund(row);
+  }
+
+  async updateFund(id: string, dto: UpdateApFundDto) {
+    const existing = await this.prisma.apFund.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Fund not found');
+    const row = await this.prisma.apFund.update({
+      where: { id },
+      data: {
+        name: dto.name?.trim(),
+        kind: dto.kind,
+        currency: dto.currency,
+        balance: dto.balance != null ? money(dto.balance) : undefined,
+        ownerEmployeeId:
+          dto.ownerEmployeeId === undefined ? undefined : dto.ownerEmployeeId,
+        branchId: dto.branchId === undefined ? undefined : dto.branchId,
+        active: dto.active,
+      },
+    });
+    return this.mapFund(row);
+  }
+
+  async deleteFund(id: string) {
+    const existing = await this.prisma.apFund.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Fund not found');
+    // Soft-deactivate to preserve payment history references
+    const row = await this.prisma.apFund.update({
+      where: { id },
+      data: { active: false },
+    });
+    return this.mapFund(row);
   }
 
   async getSetup() {
@@ -276,6 +381,152 @@ export class ApSpecialtyService {
       defaultBranchId: row.defaultBranchId,
       defaultBranchCode: row.defaultBranchCode,
       updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private mapFund(row: {
+    id: string;
+    name: string;
+    kind: string;
+    currency: string;
+    balance: Prisma.Decimal | number;
+    ownerEmployeeId: string | null;
+    branchId: string | null;
+    active: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      currency: row.currency,
+      balance: money(row.balance),
+      ownerEmployeeId: row.ownerEmployeeId,
+      branchId: row.branchId,
+      active: row.active,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async listSuppliers(active?: string) {
+    const where =
+      active === 'true'
+        ? { active: true }
+        : active === 'false'
+          ? { active: false }
+          : undefined;
+    const rows = await this.prisma.apSupplier.findMany({
+      where,
+      orderBy: { name: 'asc' },
+    });
+    return { items: rows.map((r) => this.mapSupplier(r)) };
+  }
+
+  async createSupplier(dto: CreateApSupplierDto) {
+    const row = await this.prisma.apSupplier.create({
+      data: {
+        name: dto.name.trim(),
+        nameKm: dto.nameKm?.trim() || null,
+        bankName: dto.bankName.trim(),
+        accountNumber: dto.accountNumber.trim(),
+        accountName: dto.accountName.trim(),
+        currency: dto.currency ?? 'USD',
+        active: dto.active ?? true,
+      },
+    });
+    return this.mapSupplier(row);
+  }
+
+  async updateSupplier(id: string, dto: UpdateApSupplierDto) {
+    const existing = await this.prisma.apSupplier.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Supplier not found');
+    const row = await this.prisma.apSupplier.update({
+      where: { id },
+      data: {
+        name: dto.name?.trim(),
+        nameKm: dto.nameKm === undefined ? undefined : dto.nameKm,
+        bankName: dto.bankName?.trim(),
+        accountNumber: dto.accountNumber?.trim(),
+        accountName: dto.accountName?.trim(),
+        currency: dto.currency,
+        active: dto.active,
+      },
+    });
+    return this.mapSupplier(row);
+  }
+
+  async deleteSupplier(id: string) {
+    const existing = await this.prisma.apSupplier.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Supplier not found');
+    const row = await this.prisma.apSupplier.update({
+      where: { id },
+      data: { active: false },
+    });
+    return this.mapSupplier(row);
+  }
+
+  async listFxRates() {
+    const rows = await this.prisma.apFxRate.findMany({
+      orderBy: { setAt: 'desc' },
+      take: 24,
+    });
+    return { items: rows.map((r) => this.mapFxRate(r)) };
+  }
+
+  async createFxRate(dto: CreateApFxRateDto, setByEmployeeId?: string) {
+    const row = await this.prisma.apFxRate.create({
+      data: {
+        khrPerUsd: money(dto.khrPerUsd),
+        source: dto.source?.trim() || 'manual',
+        setByEmployeeId: setByEmployeeId ?? null,
+      },
+    });
+    return this.mapFxRate(row);
+  }
+
+  private mapSupplier(row: {
+    id: string;
+    name: string;
+    nameKm: string | null;
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    currency: string;
+    active: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
+    return {
+      id: row.id,
+      name: row.name,
+      nameKm: row.nameKm ?? undefined,
+      bankName: row.bankName,
+      accountNumber: row.accountNumber,
+      accountName: row.accountName,
+      currency: row.currency,
+      active: row.active,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private mapFxRate(row: {
+    id: string;
+    khrPerUsd: Prisma.Decimal | number;
+    setByEmployeeId: string | null;
+    source: string;
+    setAt: Date;
+    createdAt: Date;
+  }) {
+    return {
+      id: row.id,
+      khrPerUsd: money(row.khrPerUsd),
+      setByEmployeeId: row.setByEmployeeId ?? undefined,
+      source: row.source,
+      setAt: row.setAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
     };
   }
 }

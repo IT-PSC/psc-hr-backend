@@ -10,7 +10,9 @@ import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   ContractListQueryDto,
   CreateContractDto,
+  CreateContractTemplateDto,
   UpdateContractDto,
+  UpdateContractTemplateDto,
 } from './dto/contract.dto';
 
 @Injectable()
@@ -40,6 +42,9 @@ export class ContractsService {
     templateId: string | null;
     previousContractId: string | null;
     notes: string | null;
+    managerRecommendRenew?: boolean | null;
+    managerRecommendBy?: string | null;
+    managerRecommendAt?: Date | null;
     archivedAt: Date | null;
     createdAt: Date;
   }) {
@@ -57,6 +62,9 @@ export class ContractsService {
       templateId: row.templateId ?? undefined,
       previousContractId: row.previousContractId ?? undefined,
       notes: row.notes ?? undefined,
+      managerRecommendRenew: row.managerRecommendRenew ?? null,
+      managerRecommendBy: row.managerRecommendBy ?? null,
+      managerRecommendAt: row.managerRecommendAt?.toISOString() ?? null,
       archivedAt: row.archivedAt?.toISOString(),
       createdAt: row.createdAt.toISOString(),
     };
@@ -67,6 +75,44 @@ export class ContractsService {
       orderBy: { name: 'asc' },
     });
     return { items: rows };
+  }
+
+  async createTemplate(dto: CreateContractTemplateDto) {
+    return this.prisma.contractTemplate.create({
+      data: {
+        name: dto.name.trim(),
+        nameKm: dto.nameKm,
+        contractType: dto.contractType ?? 'fixed',
+        bodyEn: dto.bodyEn ?? '',
+        bodyKm: dto.bodyKm ?? '',
+      },
+    });
+  }
+
+  async updateTemplate(id: string, dto: UpdateContractTemplateDto) {
+    const existing = await this.prisma.contractTemplate.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Contract template not found');
+    return this.prisma.contractTemplate.update({
+      where: { id },
+      data: {
+        name: dto.name?.trim(),
+        nameKm: dto.nameKm === undefined ? undefined : dto.nameKm,
+        contractType: dto.contractType,
+        bodyEn: dto.bodyEn,
+        bodyKm: dto.bodyKm,
+      },
+    });
+  }
+
+  async deleteTemplate(id: string) {
+    const existing = await this.prisma.contractTemplate.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Contract template not found');
+    await this.prisma.contractTemplate.delete({ where: { id } });
+    return { id, deleted: true };
   }
 
   async list(payload: JwtPayload, query: ContractListQueryDto) {
@@ -141,6 +187,25 @@ export class ContractsService {
         dto.probationEndDate === undefined ? undefined : dto.probationEndDate,
       notes: dto.notes === undefined ? undefined : dto.notes,
     };
+    if (dto.managerRecommendRenew !== undefined) {
+      data.managerRecommendRenew = dto.managerRecommendRenew;
+      data.managerRecommendBy =
+        dto.managerRecommendBy === undefined
+          ? (payload.employeeId ?? payload.sub)
+          : dto.managerRecommendBy;
+      data.managerRecommendAt =
+        dto.managerRecommendAt === undefined
+          ? new Date()
+          : dto.managerRecommendAt
+            ? new Date(dto.managerRecommendAt)
+            : null;
+    } else if (dto.managerRecommendBy !== undefined) {
+      data.managerRecommendBy = dto.managerRecommendBy;
+    } else if (dto.managerRecommendAt !== undefined) {
+      data.managerRecommendAt = dto.managerRecommendAt
+        ? new Date(dto.managerRecommendAt)
+        : null;
+    }
     if (dto.status) {
       data.status = dto.status;
       if (dto.status === 'active' && !existing.signedAt) {

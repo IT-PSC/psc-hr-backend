@@ -3,7 +3,12 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
 import type { JwtPayload } from '../../common/roles/types';
-import { CreateApDocumentDto, DecisionNoteDto } from './dto/ap.dto';
+import {
+  CreateApDocumentDto,
+  DecisionNoteDto,
+  RecordApPaymentDto,
+  ReverseApPaymentDto,
+} from './dto/ap.dto';
 import { AccountsPayableService } from './accounts-payable.service';
 
 @ApiTags('Accounts Payable')
@@ -79,5 +84,55 @@ export class AccountsPayableController {
   @ApiOperation({ summary: 'Mark approved document as paid' })
   markPaid(@Param('id') id: string) {
     return this.ap.markPaid(id);
+  }
+
+  @Get('payments')
+  @RequirePermission('ap_payments', 'view')
+  @ApiOperation({
+    summary: 'List A/P payments',
+    description:
+      'Payment ledger for accounts payable. Optional query `reversed=true|false`. Requires `ap_payments:view`.',
+  })
+  payments(@Query('reversed') reversed?: string) {
+    return this.ap.listPayments(reversed);
+  }
+
+  @Get('payments/:id')
+  @RequirePermission('ap_payments', 'view')
+  @ApiOperation({
+    summary: 'Get A/P payment',
+    description: 'Returns one payment with allocations. Requires `ap_payments:view`.',
+  })
+  payment(@Param('id') id: string) {
+    return this.ap.getPayment(id);
+  }
+
+  @Post('payments')
+  @RequirePermission('ap_payments', 'create')
+  @ApiOperation({
+    summary: 'Record A/P payment',
+    description:
+      'Records a payment against one or more approved documents, debits the fund, and updates settlement / open balance. `operationId` is an idempotency key. Requires `ap_payments:create`.',
+  })
+  recordPayment(
+    @Body() dto: RecordApPaymentDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ap.recordPayment(dto, user.employeeId ?? user.sub);
+  }
+
+  @Post('payments/:id/reverse')
+  @RequirePermission('ap_payments', 'edit')
+  @ApiOperation({
+    summary: 'Reverse A/P payment',
+    description:
+      'Marks the payment reversed, restores fund balance, and reopens document settlement. Requires `ap_payments:edit`.',
+  })
+  reversePayment(
+    @Param('id') id: string,
+    @Body() dto: ReverseApPaymentDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ap.reversePayment(id, dto.reason, user.employeeId ?? user.sub);
   }
 }

@@ -106,4 +106,20 @@ export class AnnouncementsService {
     });
     return this.map(row);
   }
+
+  async remove(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (
+      !can(user, 'announcements', 'delete') &&
+      !can(user, 'announcements', 'edit')
+    ) {
+      throw new ForbiddenException('Missing permission: announcements:delete');
+    }
+    const existing = await this.prisma.announcement.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Announcement not found');
+    await this.prisma.announcement.delete({ where: { id } });
+    return { id, deleted: true };
+  }
 }

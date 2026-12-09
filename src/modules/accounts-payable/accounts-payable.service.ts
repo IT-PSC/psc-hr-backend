@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,7 +11,18 @@ import {
 } from '../../common/events/integration-events.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { FinanceBridgeService } from '../finance/finance-bridge.service';
-import { ApLineDto, CreateApDocumentDto } from './dto/ap.dto';
+import { money, rethrowUnique } from '../finance/money';
+import {
+  ApLineDto,
+  CreateApDocumentDto,
+  RecordApPaymentDto,
+} from './dto/ap.dto';
+
+type ApAllocation = {
+  documentId: string;
+  currency: string;
+  amount: number;
+};
 
 @Injectable()
 export class AccountsPayableService {
@@ -259,6 +271,295 @@ export class AccountsPayableService {
         include: { lines: true },
       }),
     );
+  }
+
+  // ── Payment ledger ────────────────────────────────────────────
+
+  async listPayments(reversed?: string) {
+    const where =
+      reversed === 'true'
+        ? { reversed: true }
+        : reversed === 'false'
+          ? { reversed: false }
+          : undefined;
+    const rows = await this.prisma.apPayment.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return { items: rows.map((row) => this.mapPayment(row)) };
+  }
+
+  async getPayment(id: string) {
+    const row = await this.prisma.apPayment.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('A/P payment not found');
+    return this.mapPayment(row);
+  }
+
+  async recordPayment(dto: RecordApPaymentDto, recordedById?: string) {
+    if (!dto.allocations?.length) {
+      throw new BadRequestException('Select at least one allocation');
+    }
+
+    const duplicate = await this.prisma.apPayment.findUnique({
+      where: { operationId: dto.operationId },
+    });
+    if (duplicate && !duplicate.reversed) {
+      throw new ConflictException(
+        'Duplicate payment operation — already recorded',
+      );
+    }
+
+    const docIds = [...new Set(dto.allocations.map((a) => a.documentId))];
+    const docs = await this.prisma.apDocument.findMany({
+      where: { id: { in: docIds } },
+      include: { lines: true },
+    });
+    if (docs.length !== docIds.length) {
+      throw new BadRequestException('Allocation references missing request');
+    }
+    for (const doc of docs) {
+      if (doc.status !== 'approved') {
+        throw new BadRequestException(
+          `${doc.docNumber} is not approved (status=${doc.status})`,
+        );
+      }
+    }
+
+    const fund = await this.prisma.apFund.findUnique({
+      where: { id: dto.fundId },
+    });
+    if (!fund || !fund.active) {
+      throw new NotFoundException('Fund not found or inactive');
+    }
+    if (fund.currency !== dto.sourceCurrency) {
+      throw new BadRequestException('Fund currency must match source currency');
+    }
+    if (money(fund.balance) < money(dto.sourceAmount)) {
+      throw new BadRequestException('Insufficient fund balance');
+    }
+
+    const allocSum =
+      Math.round(
+        dto.allocations.reduce((s, a) => s + money(a.amount), 0) * 100,
+      ) / 100;
+    if (Math.abs(allocSum - money(dto.sourceAmount)) > 0.01) {
+      throw new BadRequestException(
+        'Allocation total must equal source amount',
+      );
+    }
+
+    for (const alloc of dto.allocations) {
+      const doc = docs.find((d) => d.id === alloc.documentId)!;
+      if (alloc.currency !== doc.currency) {
+        throw new BadRequestException(
+          `Allocation currency must match document currency (${doc.docNumber})`,
+        );
+      }
+      if (money(alloc.amount) > money(doc.openBalance) + 0.001) {
+        throw new BadRequestException(
+          `Over-allocation on ${doc.docNumber}`,
+        );
+      }
+    }
+
+    const allocations: ApAllocation[] = dto.allocations.map((a) => ({
+      documentId: a.documentId,
+      currency: a.currency,
+      amount: money(a.amount),
+    }));
+
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const payment = await tx.apPayment.create({
+          data: {
+            paidAt: dto.paidAt,
+            method: dto.method,
+            fundId: dto.fundId,
+            sourceCurrency: dto.sourceCurrency,
+            sourceAmount: money(dto.sourceAmount),
+            fxRateUsed: dto.fxRateUsed ?? 4100,
+            transactionRef:
+              dto.transactionRef?.trim() || `TRX-${Date.now()}`,
+            recordedById,
+            allocations: allocations as unknown as Prisma.InputJsonValue,
+            operationId: dto.operationId,
+          },
+        });
+
+        await tx.apFund.update({
+          where: { id: dto.fundId },
+          data: {
+            balance: money(fund.balance) - money(dto.sourceAmount),
+          },
+        });
+
+        const updatedDocs = [];
+        for (const alloc of allocations) {
+          const doc = docs.find((d) => d.id === alloc.documentId)!;
+          const nextOpen = Math.max(
+            0,
+            Math.round((money(doc.openBalance) - alloc.amount) * 100) / 100,
+          );
+          const settlementStatus =
+            nextOpen <= 0
+              ? 'fully_paid'
+              : nextOpen < money(doc.amount)
+                ? 'partially_paid'
+                : 'unpaid';
+          const updated = await tx.apDocument.update({
+            where: { id: doc.id },
+            data: {
+              openBalance: nextOpen,
+              settlementStatus,
+              status: nextOpen <= 0 ? 'paid' : doc.status,
+            },
+            include: { lines: true },
+          });
+          updatedDocs.push(updated);
+        }
+
+        return { payment, updatedDocs };
+      });
+
+      return {
+        payment: this.mapPayment(result.payment),
+        documents: result.updatedDocs.map((d) => this.map(d)),
+      };
+    } catch (error) {
+      rethrowUnique(error, 'Duplicate payment operation — already recorded');
+    }
+  }
+
+  async reversePayment(id: string, reason: string, actorId?: string) {
+    if (!reason?.trim()) {
+      throw new BadRequestException('Reversal reason is required');
+    }
+    const pay = await this.prisma.apPayment.findUnique({ where: { id } });
+    if (!pay) throw new NotFoundException('A/P payment not found');
+    if (pay.reversed) {
+      throw new BadRequestException('Payment already reversed');
+    }
+
+    const allocations = this.parseAllocations(pay.allocations);
+    const fund = await this.prisma.apFund.findUnique({
+      where: { id: pay.fundId },
+    });
+    if (!fund) throw new NotFoundException('Fund not found');
+
+    const docs = await this.prisma.apDocument.findMany({
+      where: { id: { in: allocations.map((a) => a.documentId) } },
+      include: { lines: true },
+    });
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const payment = await tx.apPayment.update({
+        where: { id },
+        data: {
+          reversed: true,
+          reverseReason: reason.trim(),
+          reversedAt: new Date(),
+          reversedById: actorId,
+        },
+      });
+
+      await tx.apFund.update({
+        where: { id: pay.fundId },
+        data: {
+          balance: money(fund.balance) + money(pay.sourceAmount),
+        },
+      });
+
+      const updatedDocs = [];
+      for (const alloc of allocations) {
+        const doc = docs.find((d) => d.id === alloc.documentId);
+        if (!doc) continue;
+        const nextOpen =
+          Math.round((money(doc.openBalance) + alloc.amount) * 100) / 100;
+        const capped = Math.min(nextOpen, money(doc.amount));
+        const settlementStatus =
+          capped <= 0
+            ? 'fully_paid'
+            : capped < money(doc.amount)
+              ? 'partially_paid'
+              : 'unpaid';
+        const updated = await tx.apDocument.update({
+          where: { id: doc.id },
+          data: {
+            openBalance: capped,
+            settlementStatus,
+            status:
+              doc.status === 'paid' && settlementStatus !== 'fully_paid'
+                ? 'approved'
+                : doc.status,
+          },
+          include: { lines: true },
+        });
+        updatedDocs.push(updated);
+      }
+
+      return { payment, updatedDocs };
+    });
+
+    return {
+      payment: this.mapPayment(result.payment),
+      documents: result.updatedDocs.map((d) => this.map(d)),
+    };
+  }
+
+  private parseAllocations(value: Prisma.JsonValue): ApAllocation[] {
+    if (!Array.isArray(value)) return [];
+    return value
+      .map((row) => {
+        if (!row || typeof row !== 'object') return null;
+        const r = row as Record<string, unknown>;
+        const documentId = String(r.documentId ?? '');
+        const currency = String(r.currency ?? 'USD');
+        const amount = money(r.amount);
+        if (!documentId || !(amount > 0)) return null;
+        return { documentId, currency, amount };
+      })
+      .filter((a): a is ApAllocation => a != null);
+  }
+
+  private mapPayment(row: {
+    id: string;
+    paidAt: string;
+    method: string;
+    fundId: string;
+    sourceCurrency: string;
+    sourceAmount: Prisma.Decimal | number;
+    fxRateUsed: Prisma.Decimal | number;
+    transactionRef: string;
+    recordedById: string | null;
+    allocations: Prisma.JsonValue;
+    reversed: boolean;
+    reverseReason: string | null;
+    reversedAt: Date | null;
+    reversedById: string | null;
+    operationId: string;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
+    return {
+      id: row.id,
+      paidAt: row.paidAt,
+      method: row.method,
+      fundId: row.fundId,
+      sourceCurrency: row.sourceCurrency,
+      sourceAmount: money(row.sourceAmount),
+      fxRateUsed: Number(row.fxRateUsed),
+      transactionRef: row.transactionRef,
+      recordedById: row.recordedById,
+      allocations: this.parseAllocations(row.allocations),
+      reversed: row.reversed,
+      reverseReason: row.reverseReason,
+      reversedAt: row.reversedAt?.toISOString() ?? null,
+      reversedById: row.reversedById,
+      operationId: row.operationId,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
   }
 
   private async require(id: string) {

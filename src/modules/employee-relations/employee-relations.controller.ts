@@ -119,4 +119,11 @@ export class EmployeeRelationsController {
   ) {
     return this.er.update(id, dto, user);
   }
+
+  @Delete(':id')
+  @RequirePermission('employee_relations', 'delete')
+  @ApiOperation({ summary: 'Delete ER case' })
+  remove(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.er.remove(id, user);
+  }
 }

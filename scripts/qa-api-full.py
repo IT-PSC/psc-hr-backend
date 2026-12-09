@@ -64,9 +64,9 @@ MODULE_PREFIXES: dict[str, list[str]] = {
     "team_calendar": ["/calendar", "/holidays", "/leave-blackouts"],
     "resignation": ["/resignations"],
     "accounts_payable": ["/accounts-payable"],
-    "ap_inbox": ["/ap"],
-    "ap_requests": ["/ap"],
-    "ap_payments": ["/ap"],
+    "ap_inbox": ["/accounts-payable", "/ap"],
+    "ap_requests": ["/accounts-payable", "/ap"],
+    "ap_payments": ["/accounts-payable/payments", "/ap"],
     "ap_ingredients": ["/ap"],
     "ap_petty_cash": ["/ap"],
     "ap_setup": ["/ap"],
@@ -87,10 +87,12 @@ MODULE_PREFIXES: dict[str, list[str]] = {
 # Longest-prefix → id key for :id resolution
 PATH_ID_KEYS: list[tuple[str, str]] = sorted(
     [
+        ("/accounts-payable/payments", "ap_payment_id"),
         ("/accounts-payable/requests", "ap_request_id"),
         ("/ap/daily-ingredients", "ingredient_id"),
         ("/ap/catalogue", "catalogue_id"),
         ("/ap/petty-cash", "petty_id"),
+        ("/ap/funds", "ap_fund_id"),
         ("/employees/profile-changes", "profile_change_id"),
         ("/employees/org-changes", "org_change_id"),
         ("/employees", "employee_id"),
@@ -1128,6 +1130,11 @@ def write_body_for(path: str, ids: dict[str, str], today: str) -> Any:
         "/resignations": {"employeeId": emp, "lastWorkingDay": today, "reason": "QA"},
         "/assets": {"name": "QA Asset", "tag": f"QA-{stamp}", "category": "other"},
         "/benefits/plans": {"name": "QA Plan", "type": "health"},
+        "/contracts/templates": {
+            "name": f"QA Template {stamp}",
+            "contractType": "fixed",
+            "bodyEn": "QA body",
+        },
         "/surveys": {"title": "QA Survey", "questions": [{"id": "q1", "text": "ok?"}]},
         "/er": {
             "type": "complaint",
@@ -1221,6 +1228,27 @@ def write_body_for(path: str, ids: dict[str, str], today: str) -> Any:
             "amount": 10,
             "lines": [{"description": "QA", "amount": 10}],
         },
+        "/accounts-payable/payments": {
+            "paidAt": today,
+            "method": "bank_transfer",
+            "fundId": ids.get("ap_fund_id"),
+            "sourceCurrency": "USD",
+            "sourceAmount": 1,
+            "allocations": [
+                {
+                    "documentId": ids.get("ap_request_id"),
+                    "currency": "USD",
+                    "amount": 1,
+                }
+            ],
+            "operationId": f"qa-pay-{stamp}",
+        },
+        "/ap/funds": {
+            "name": f"QA Fund {stamp}",
+            "kind": "bank",
+            "currency": "USD",
+            "balance": 100,
+        },
         "/helpdesk/tickets": {
             "subject": "QA ticket",
             "message": "help",
@@ -1260,6 +1288,8 @@ def action_body_for(path: str, ids: dict[str, str]) -> dict[str, Any]:
         return {"answers": {"q1": "yes"}}
     if "decide" in path:
         return {"decision": "confirm", "note": "QA"}
+    if "/reverse" in path:
+        return {"reason": "QA reverse"}
     if any(x in path for x in ("approve", "reject", "return", "cancel", "submit", "check")):
         return {"note": "QA"}
     if "assign" in path:
@@ -1471,7 +1501,7 @@ def main() -> int:
                 )
                 continue
             if re.search(
-                r"/(approve|reject|return|cancel|submit|check|decide|apply|hide|acknowledge|mark-|check-in|check-out|assign|enroll|respond|create-job|renew|archive|soft-close|lock|post|void|remit|confirm|match|load|redeem|convert|mark-paid|approve-md|punch|telegram|export|messages)",
+                r"/(approve|reject|return|cancel|submit|check|decide|apply|hide|acknowledge|mark-|check-in|check-out|assign|enroll|respond|create-job|renew|archive|soft-close|lock|post|void|remit|confirm|match|load|redeem|convert|mark-paid|approve-md|punch|telegram|export|messages|reverse)",
                 raw_path,
             ):
                 body = action_body_for(raw_path, ids)

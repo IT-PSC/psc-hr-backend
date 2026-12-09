@@ -8,9 +8,12 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { can, filterByScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
+  CreateOnboardingTaskDto,
+  CreateOnboardingTrainingDto,
   StartOnboardingDto,
   UpdateOnboardingCaseDto,
   UpdateOnboardingTaskDto,
+  UpdateOnboardingTrainingDto,
   UpsertTemplateDto,
 } from './dto/onboarding.dto';
 
@@ -258,6 +261,49 @@ export class OnboardingService {
     return this.mapCase(row);
   }
 
+  async deleteTemplate(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'onboarding', 'edit')) {
+      throw new ForbiddenException('Missing permission: onboarding:edit');
+    }
+    const existing = await this.prisma.onboardingTemplate.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Onboarding template not found');
+    await this.prisma.onboardingTemplate.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  async createTask(
+    caseId: string,
+    dto: CreateOnboardingTaskDto,
+    payload: JwtPayload,
+  ) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'onboarding', 'edit') && !can(user, 'onboarding', 'create')) {
+      throw new ForbiddenException('Missing permission: onboarding:edit');
+    }
+    const cse = await this.prisma.onboardingCase.findUnique({
+      where: { id: caseId },
+    });
+    if (!cse) throw new NotFoundException('Onboarding case not found');
+    const row = await this.prisma.onboardingTask.create({
+      data: {
+        caseId,
+        title: dto.title.trim(),
+        category: dto.category ?? 'hr',
+        assigneeId: dto.assigneeId,
+        dueDate: dto.dueDate,
+        priority: dto.priority ?? 'medium',
+        required: dto.required ?? true,
+        weight: dto.weight ?? 1,
+        status: 'pending',
+      },
+    });
+    await this.recalcProgress(caseId);
+    return this.mapTask(row);
+  }
+
   async updateTask(
     id: string,
     dto: UpdateOnboardingTaskDto,
@@ -287,17 +333,154 @@ export class OnboardingService {
     const row = await this.prisma.onboardingTask.update({
       where: { id },
       data: {
+        title: dto.title,
+        category: dto.category,
         status: dto.status,
         assigneeId: dto.assigneeId,
         dueDate: dto.dueDate,
+        priority: dto.priority,
+        required: dto.required,
+        weight: dto.weight,
         completedAt: completed,
       },
     });
     await this.recalcProgress(task.caseId);
+    return this.mapTask(row);
+  }
+
+  async listTrainings(payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'onboarding', 'view')) return { items: [] };
+    const rows = await this.prisma.onboardingTraining.findMany({
+      orderBy: { scheduledAt: 'asc' },
+      take: 500,
+    });
+    return { items: rows.map((r) => this.mapTraining(r)) };
+  }
+
+  async createTraining(
+    caseId: string,
+    dto: CreateOnboardingTrainingDto,
+    payload: JwtPayload,
+  ) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'onboarding', 'edit') && !can(user, 'onboarding', 'create')) {
+      throw new ForbiddenException('Missing permission: onboarding:edit');
+    }
+    const cse = await this.prisma.onboardingCase.findUnique({
+      where: { id: caseId },
+    });
+    if (!cse) throw new NotFoundException('Onboarding case not found');
+    const row = await this.prisma.onboardingTraining.create({
+      data: {
+        caseId,
+        title: dto.title.trim(),
+        description: dto.description,
+        scheduledAt: dto.scheduledAt,
+        location: dto.location,
+        attendance: dto.attendance ?? 'scheduled',
+        facilitatorId: dto.facilitatorId,
+      },
+    });
+    return this.mapTraining(row);
+  }
+
+  async updateTraining(
+    id: string,
+    dto: UpdateOnboardingTrainingDto,
+    payload: JwtPayload,
+  ) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'onboarding', 'edit')) {
+      throw new ForbiddenException('Missing permission: onboarding:edit');
+    }
+    const existing = await this.prisma.onboardingTraining.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Training not found');
+    const row = await this.prisma.onboardingTraining.update({
+      where: { id },
+      data: {
+        title: dto.title,
+        description: dto.description === undefined ? undefined : dto.description,
+        scheduledAt: dto.scheduledAt,
+        location: dto.location === undefined ? undefined : dto.location,
+        attendance: dto.attendance,
+        facilitatorId:
+          dto.facilitatorId === undefined ? undefined : dto.facilitatorId,
+      },
+    });
+    return this.mapTraining(row);
+  }
+
+  async deleteTraining(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'onboarding', 'edit')) {
+      throw new ForbiddenException('Missing permission: onboarding:edit');
+    }
+    const existing = await this.prisma.onboardingTraining.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Training not found');
+    await this.prisma.onboardingTraining.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  private mapTask(row: {
+    id: string;
+    caseId: string;
+    title: string;
+    category: string;
+    assigneeId: string | null;
+    dueDate: string | null;
+    priority: string;
+    status: string;
+    required: boolean;
+    weight: number;
+    completedAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
     return {
       id: row.id,
+      caseId: row.caseId,
+      title: row.title,
+      category: row.category,
+      assigneeId: row.assigneeId,
+      dueDate: row.dueDate,
+      priority: row.priority,
       status: row.status,
-      completedAt: row.completedAt?.toISOString(),
+      required: row.required,
+      weight: row.weight,
+      completedAt: row.completedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private mapTraining(row: {
+    id: string;
+    caseId: string;
+    title: string;
+    description: string | null;
+    scheduledAt: string;
+    location: string | null;
+    attendance: string;
+    facilitatorId: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
+    return {
+      id: row.id,
+      caseId: row.caseId,
+      title: row.title,
+      description: row.description ?? undefined,
+      scheduledAt: row.scheduledAt,
+      location: row.location ?? undefined,
+      attendance: row.attendance,
+      facilitatorId: row.facilitatorId,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
     };
   }
 }

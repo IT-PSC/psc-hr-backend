@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
@@ -41,5 +49,12 @@ export class AnnouncementsController {
     @CurrentUser() user: JwtPayload,
   ) {
     return this.announcements.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @RequirePermission('announcements', 'edit')
+  @ApiOperation({ summary: 'Delete announcement' })
+  remove(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.announcements.remove(id, user);
   }
 }

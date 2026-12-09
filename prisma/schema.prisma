@@ -774,24 +774,27 @@ model ContractTemplate {
 }
 
 model EmploymentContract {
-  id                 String            @id @default(cuid())
-  employeeId         String
-  employee           Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  title              String
-  contractType       String?
-  startDate          String
-  endDate            String?
-  status             String            @default("draft") // draft | pending_signature | active | expired | terminated | archived
-  signedAt           DateTime?
-  salary             Decimal?          @db.Decimal(14, 2)
-  probationEndDate   String?
-  templateId         String?
-  template           ContractTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  previousContractId String?
-  notes              String?
-  archivedAt         DateTime?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
+  id                     String            @id @default(cuid())
+  employeeId             String
+  employee               Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  title                  String
+  contractType           String?
+  startDate              String
+  endDate                String?
+  status                 String            @default("draft") // draft | pending_signature | active | expired | terminated | archived
+  signedAt               DateTime?
+  salary                 Decimal?          @db.Decimal(14, 2)
+  probationEndDate       String?
+  templateId             String?
+  template               ContractTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  previousContractId     String?
+  notes                  String?
+  managerRecommendRenew  Boolean?
+  managerRecommendBy     String?
+  managerRecommendAt     DateTime?
+  archivedAt             DateTime?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
 
   @@index([employeeId])
   @@index([status])
@@ -954,6 +957,7 @@ model OnboardingCase {
   managerId       String?
   departmentId    String?
   tasks           OnboardingTask[]
+  trainings       OnboardingTraining[]
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
@@ -979,6 +983,25 @@ model OnboardingTask {
 
   @@index([caseId])
   @@index([status])
+}
+
+/// Orientation / training sessions linked to an onboarding case
+model OnboardingTraining {
+  id             String         @id @default(cuid())
+  caseId         String
+  case           OnboardingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  title          String
+  description    String?
+  scheduledAt    String
+  location       String?
+  /// scheduled | attended | missed
+  attendance     String         @default("scheduled")
+  facilitatorId  String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([caseId])
+  @@index([attendance])
 }
 
 /// P8 lifecycle / talent / workplace
@@ -1049,6 +1072,9 @@ model ErCase {
   resolution   String?
   dueDate      String?
   meta         Json?
+  notes        Json     @default("[]")
+  attachments  Json     @default("[]")
+  timeline     Json     @default("[]")
   createdBy    String
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -1597,6 +1623,82 @@ model ApSetupConfig {
   defaultBranchId    String?
   defaultBranchCode  String?
   updatedAt          DateTime @updatedAt
+}
+
+/// A/P supplier bank details used when drafting payment requests
+model ApSupplier {
+  id            String   @id @default(cuid())
+  name          String
+  nameKm        String?
+  bankName      String
+  accountNumber String
+  accountName   String
+  currency      String   @default("USD")
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([active])
+  @@index([currency])
+}
+
+/// Monthly KHR-per-USD FX rate for A/P payments
+model ApFxRate {
+  id              String   @id @default(cuid())
+  khrPerUsd       Decimal  @db.Decimal(14, 4)
+  setByEmployeeId String?
+  source          String   @default("manual")
+  setAt           DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  @@index([setAt])
+}
+
+/// A/P cash / bank fund used for payments and petty cash
+model ApFund {
+  id              String   @id @default(cuid())
+  name            String
+  /// bank | petty_cash
+  kind            String   @default("bank")
+  currency        String   @default("USD")
+  balance         Decimal  @db.Decimal(14, 2)
+  ownerEmployeeId String?
+  branchId        String?
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([active])
+  @@index([kind])
+  @@index([branchId])
+}
+
+/// Recorded A/P settlement against one or more approved documents
+model ApPayment {
+  id             String    @id @default(cuid())
+  paidAt         String
+  /// bank_transfer | cash
+  method         String
+  fundId         String
+  sourceCurrency String    @default("USD")
+  sourceAmount   Decimal   @db.Decimal(14, 2)
+  fxRateUsed     Decimal   @default(4100) @db.Decimal(14, 4)
+  transactionRef String
+  recordedById   String?
+  /// [{ documentId, currency, amount }]
+  allocations    Json
+  reversed       Boolean   @default(false)
+  reverseReason  String?
+  reversedAt     DateTime?
+  reversedById   String?
+  /// Idempotency key — duplicate active ops rejected
+  operationId    String    @unique
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([fundId])
+  @@index([paidAt])
+  @@index([reversed])
 }
 
 model ComplianceItem {

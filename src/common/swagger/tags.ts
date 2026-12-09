@@ -16,7 +16,7 @@ export const SWAGGER_TAGS: { name: string; description: string }[] = [
   {
     name: 'Employees',
     description:
-      'Employee master data, profile edits, and requests to change a profile or org assignment. Approval of those requests is recorded under Approvals.',
+      'Employee master data, related login-user create/link/unlink, profile edits, and requests to change a profile or org assignment. Approval of those requests is recorded under Approvals.',
   },
   {
     name: 'Organization',
@@ -96,7 +96,7 @@ export const SWAGGER_TAGS: { name: string; description: string }[] = [
   {
     name: 'Contracts',
     description:
-      'Employment contracts and templates, including renewal and archive.',
+      'Employment contracts and contract templates (create, update, delete), including renewal and archive.',
   },
   {
     name: 'Payroll',
@@ -106,7 +106,7 @@ export const SWAGGER_TAGS: { name: string; description: string }[] = [
   {
     name: 'Accounts Payable',
     description:
-      'Accounts-payable documents plus the specialty catalogue: ingredients, petty cash, and AP setup.',
+      'AP document workflow (submit → check → approve), payment ledger (record/reverse), funds (bank and petty cash), ingredient catalogue, daily ingredients, petty cash, and AP setup.',
   },
   {
     name: 'Finance',
@@ -120,16 +120,18 @@ export const SWAGGER_TAGS: { name: string; description: string }[] = [
   },
   {
     name: 'Benefits',
-    description: 'Benefit plans and employee enrollments, including cancellation.',
+    description:
+      'Benefit plans (create, update, delete) and employee enrollments, including cancellation.',
   },
   {
     name: 'Assets',
-    description: 'Company asset inventory, assignment to employees, and returns.',
+    description:
+      'Company asset inventory (create, update, delete), assignment to employees, and returns.',
   },
   {
     name: 'Workplace',
     description:
-      'Announcements, policies and acknowledgements, HR letters, recognition, surveys, and suggestions.',
+      'Announcements (including delete), policies and acknowledgements, HR letters, recognition, surveys, and suggestions.',
   },
   {
     name: 'Helpdesk',

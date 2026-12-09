@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
@@ -8,6 +16,7 @@ import {
   AssignAssetDto,
   CreateAssetDto,
   ReturnAssetDto,
+  UpdateAssetDto,
 } from './dto/benefits-assets.dto';
 
 @ApiTags('Assets')
@@ -28,6 +37,24 @@ export class AssetsController {
   @ApiOperation({ summary: 'Create company asset' })
   create(@Body() dto: CreateAssetDto, @CurrentUser() user: JwtPayload) {
     return this.service.createAsset(dto, user);
+  }
+
+  @Patch(':id')
+  @RequirePermission('assets', 'edit')
+  @ApiOperation({ summary: 'Update company asset' })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateAssetDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.service.updateAsset(id, dto, user);
+  }
+
+  @Delete(':id')
+  @RequirePermission('assets', 'edit')
+  @ApiOperation({ summary: 'Delete company asset (available/retired only)' })
+  remove(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.service.deleteAsset(id, user);
   }
 
   @Post(':id/assign')

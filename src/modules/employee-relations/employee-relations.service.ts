@@ -100,6 +100,10 @@ export class EmployeeRelationsService {
     involvedIds: string[];
     resolution: string | null;
     dueDate: string | null;
+    meta?: Prisma.JsonValue | null;
+    notes?: Prisma.JsonValue | null;
+    attachments?: Prisma.JsonValue | null;
+    timeline?: Prisma.JsonValue | null;
     createdBy: string;
     createdAt: Date;
     updatedAt: Date;
@@ -118,6 +122,13 @@ export class EmployeeRelationsService {
       involvedIds: row.involvedIds,
       resolution: row.resolution ?? undefined,
       dueDate: row.dueDate ?? undefined,
+      meta:
+        row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
+          ? (row.meta as Record<string, unknown>)
+          : undefined,
+      notes: Array.isArray(row.notes) ? row.notes : [],
+      attachments: Array.isArray(row.attachments) ? row.attachments : [],
+      timeline: Array.isArray(row.timeline) ? row.timeline : [],
       createdBy: row.createdBy,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -192,8 +203,11 @@ export class EmployeeRelationsService {
         priority: dto.priority ?? 'medium',
         involvedIds: dto.involvedIds ?? [],
         dueDate: dto.dueDate,
+        meta: dto.meta
+          ? (dto.meta as Prisma.InputJsonValue)
+          : undefined,
         createdBy: payload.employeeId ?? payload.sub,
-        status: 'submitted',
+        status: dto.type === 'disciplinary' ? 'draft' : 'submitted',
       },
     });
     return this.map(row);
@@ -214,9 +228,41 @@ export class EmployeeRelationsService {
         resolution: dto.resolution === undefined ? undefined : dto.resolution,
         priority: dto.priority,
         dueDate: dto.dueDate === undefined ? undefined : dto.dueDate,
+        subject: dto.subject,
+        description: dto.description,
+        category: dto.category,
+        meta:
+          dto.meta === undefined
+            ? undefined
+            : (dto.meta as Prisma.InputJsonValue),
+        notes:
+          dto.notes === undefined
+            ? undefined
+            : (dto.notes as Prisma.InputJsonValue),
+        attachments:
+          dto.attachments === undefined
+            ? undefined
+            : (dto.attachments as Prisma.InputJsonValue),
+        timeline:
+          dto.timeline === undefined
+            ? undefined
+            : (dto.timeline as Prisma.InputJsonValue),
       },
     });
     return this.map(row);
+  }
+
+  async remove(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!can(user, 'employee_relations', 'delete')) {
+      throw new ForbiddenException(
+        'Missing permission: employee_relations:delete',
+      );
+    }
+    const existing = await this.prisma.erCase.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('ER case not found');
+    await this.prisma.erCase.delete({ where: { id } });
+    return { ok: true };
   }
 
   private async nextInvestigationRef(): Promise<string> {

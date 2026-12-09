@@ -92,3 +92,77 @@ export class DecisionNoteDto {
   @IsString()
   note?: string;
 }
+
+export class ApPaymentAllocationDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  documentId!: string;
+
+  @ApiProperty({ example: 'USD' })
+  @IsString()
+  @IsIn(['USD', 'KHR'])
+  currency!: string;
+
+  @ApiProperty({ example: 40 })
+  @IsNumber()
+  @Min(0.01)
+  amount!: number;
+}
+
+export class RecordApPaymentDto {
+  @ApiProperty({ example: '2026-12-02' })
+  @IsString()
+  @MinLength(1)
+  paidAt!: string;
+
+  @ApiProperty({ enum: ['bank_transfer', 'cash'] })
+  @IsIn(['bank_transfer', 'cash'])
+  method!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  fundId!: string;
+
+  @ApiProperty({ example: 'USD' })
+  @IsString()
+  @IsIn(['USD', 'KHR'])
+  sourceCurrency!: string;
+
+  @ApiProperty({ example: 40 })
+  @IsNumber()
+  @Min(0.01)
+  sourceAmount!: number;
+
+  @ApiPropertyOptional({ example: 4100 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  fxRateUsed?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  transactionRef?: string;
+
+  @ApiProperty({ type: [ApPaymentAllocationDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ApPaymentAllocationDto)
+  allocations!: ApPaymentAllocationDto[];
+
+  @ApiProperty({
+    description: 'Idempotency key — duplicate active ops are rejected',
+  })
+  @IsString()
+  @MinLength(1)
+  operationId!: string;
+}
+
+export class ReverseApPaymentDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  reason!: string;
+}
