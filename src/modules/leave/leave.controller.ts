@@ -16,6 +16,7 @@ import {
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
   LeaveListQueryDto,
+  UpdateLeaveRequestDto,
   UpdateLeaveTypeDto,
 } from './dto/leave.dto';
 import { LeaveService } from './leave.service';
@@ -103,10 +104,30 @@ export class LeaveController {
     return this.leave.create(dto, user);
   }
 
+  @Patch('requests/:id')
+  @RequirePermission('leave', 'create')
+  @ApiOperation({ summary: 'Update a pending leave request' })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateLeaveRequestDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.leave.update(id, dto, user);
+  }
+
   @Post('requests/:id/cancel')
   @RequirePermission('leave', 'create')
   @ApiOperation({ summary: 'Cancel pending leave request' })
   cancel(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.leave.cancel(id, user);
+  }
+
+  @Delete('requests/:id')
+  @RequirePermission('leave', 'create')
+  @ApiOperation({
+    summary: 'Delete a cancelled or rejected leave request',
+  })
+  deleteRequest(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.leave.deleteRequest(id, user);
   }
 }

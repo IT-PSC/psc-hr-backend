@@ -3,7 +3,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { todayInPhnomPenh } from '../../common/dates';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { money } from './money';
 
 @Injectable()
 export class FinanceService {
@@ -15,6 +17,7 @@ export class FinanceService {
       select: { id: true },
     });
     const cashIds = cashAccounts.map((account) => account.id);
+    const currentPeriodYm = todayInPhnomPenh().slice(0, 7);
 
     const [
       payrollDrafts,
@@ -22,7 +25,7 @@ export class FinanceService {
       apProposalsDraft,
       apProposalsPaid,
       openAp,
-      mdApprovedPayroll,
+      unpaidPayrollAccrual,
       openInvoices,
     ] = await Promise.all([
       this.prisma.finPayrollPosting.count({ where: { status: 'draft' } }),
@@ -33,8 +36,12 @@ export class FinanceService {
         where: { status: { in: ['approved', 'awaiting_approval', 'awaiting_checking'] } },
         _sum: { openBalance: true },
       }),
+      // Unpaid accrual for the current period only (exclude already-paid runs)
       this.prisma.pscPayrollRun.aggregate({
-        where: { status: { in: ['md_approved', 'paid'] } },
+        where: {
+          status: 'md_approved',
+          periodYm: currentPeriodYm,
+        },
         _sum: { totalAmount: true },
       }),
       this.prisma.finInvoice.findMany({
@@ -58,11 +65,9 @@ export class FinanceService {
         },
         _sum: { debit: true, credit: true },
       });
-      cashOnHand =
-        Math.round(
-          (Number(cashAgg._sum.debit ?? 0) - Number(cashAgg._sum.credit ?? 0)) *
-            100,
-        ) / 100;
+      cashOnHand = money(
+        Number(cashAgg._sum.debit ?? 0) - Number(cashAgg._sum.credit ?? 0),
+      );
     }
 
     let receivables = 0;
@@ -74,16 +79,16 @@ export class FinanceService {
       );
       receivables += Math.max(0, Number(invoice.gross) - confirmed);
     }
-    receivables = Math.round(receivables * 100) / 100;
+    receivables = money(receivables);
 
-    const payablesOpen = Number(openAp._sum.openBalance ?? 0);
-    const payrollAccrual = Number(mdApprovedPayroll._sum.totalAmount ?? 0);
+    const payablesOpen = money(openAp._sum.openBalance ?? 0);
+    const payrollAccrual = money(unpaidPayrollAccrual._sum.totalAmount ?? 0);
 
     return {
       currency: 'USD',
       /** Computed from live AP open balances */
       payablesOpen,
-      /** Sum of MD-approved / paid PSC runs */
+      /** Unpaid MD-approved PSC runs for the current period (YYYY-MM) */
       payrollAccrual,
       draftPayrollPostings: payrollDrafts,
       postedPayrollPostings: payrollPosted,
@@ -94,7 +99,7 @@ export class FinanceService {
       /** Posted/partial invoice gross minus confirmed receipts */
       receivables,
       notes:
-        'cashOnHand is posted journal activity on accounts typed cash or bank. receivables is open invoice gross minus confirmed receipts. payablesOpen and payrollAccrual are live aggregates.',
+        'cashOnHand is posted journal activity on accounts typed cash or bank. receivables is open invoice gross minus confirmed receipts. payablesOpen is live AP open balance. payrollAccrual is unpaid md_approved runs for the current period only.',
     };
   }
 

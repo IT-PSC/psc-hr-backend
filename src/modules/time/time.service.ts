@@ -18,6 +18,7 @@ import {
 import { ApprovalsService } from '../approvals/approvals.service';
 import {
   CreateAttendanceCorrectionDto,
+  UpdateAttendanceCorrectionDto,
   CreateShiftSwapDto,
 } from './dto/attendance-ops.dto';
 
@@ -413,6 +414,114 @@ export class TimeService {
       });
       return this.mapCorrection(row);
     });
+  }
+
+  async getCorrection(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    const row = await this.prisma.attendanceCorrection.findUnique({
+      where: { id },
+      include: {
+        employee: {
+          select: {
+            departmentId: true,
+            managerId: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+    if (!row) throw new NotFoundException('Attendance correction not found');
+    const mapped = this.mapCorrection(row);
+    const scoped = filterByScope(user, 'attendance', 'view', [mapped]);
+    if (!scoped.length) {
+      throw new ForbiddenException('Cannot view this correction');
+    }
+    return mapped;
+  }
+
+  async updateCorrection(
+    id: string,
+    dto: UpdateAttendanceCorrectionDto,
+    payload: JwtPayload,
+  ) {
+    const user = this.toCurrentUser(payload);
+    const row = await this.prisma.attendanceCorrection.findUnique({
+      where: { id },
+      include: {
+        employee: { select: { departmentId: true, managerId: true } },
+      },
+    });
+    if (!row) throw new NotFoundException('Attendance correction not found');
+    const owner = row.employeeId === payload.employeeId;
+    const canEdit = can(user, 'attendance', 'edit', {
+      employeeId: row.employeeId,
+      departmentId: row.employee.departmentId ?? undefined,
+      managerId: row.employee.managerId,
+    });
+    if (!owner && !canEdit) {
+      throw new ForbiddenException('Cannot update this correction');
+    }
+    if (row.status !== 'pending') {
+      throw new BadRequestException('Only pending corrections can be edited');
+    }
+    const updated = await this.prisma.attendanceCorrection.update({
+      where: { id },
+      data: {
+        date: this.dateOnly(dto.date),
+        correctCheckIn: dto.correctCheckIn.trim(),
+        correctCheckOut: dto.correctCheckOut.trim(),
+        reason: dto.reason,
+      },
+      include: {
+        employee: {
+          select: {
+            departmentId: true,
+            managerId: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+    await this.prisma.approvalRequest.updateMany({
+      where: {
+        relatedId: id,
+        type: 'attendance_correction',
+        status: 'pending',
+      },
+      data: {
+        summary: `Attendance correction ${dto.date.slice(0, 10)}`,
+      },
+    });
+    return this.mapCorrection(updated);
+  }
+
+  async deleteCorrection(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    const row = await this.prisma.attendanceCorrection.findUnique({
+      where: { id },
+      include: {
+        employee: { select: { departmentId: true, managerId: true } },
+      },
+    });
+    if (!row) throw new NotFoundException('Attendance correction not found');
+    const owner = row.employeeId === payload.employeeId;
+    const canEdit = can(user, 'attendance', 'edit', {
+      employeeId: row.employeeId,
+      departmentId: row.employee.departmentId ?? undefined,
+      managerId: row.employee.managerId,
+    });
+    if (!owner && !canEdit) {
+      throw new ForbiddenException('Cannot delete this correction');
+    }
+    if (row.status !== 'cancelled' && row.status !== 'rejected') {
+      throw new BadRequestException(
+        'Only cancelled or rejected corrections can be deleted',
+      );
+    }
+    await this.prisma.attendanceCorrection.delete({ where: { id } });
+    return { ok: true };
   }
 
   async cancelCorrection(id: string, payload: JwtPayload) {

@@ -16,6 +16,7 @@ import {
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
   LeaveListQueryDto,
+  UpdateLeaveRequestDto,
   UpdateLeaveTypeDto,
 } from './dto/leave.dto';
 
@@ -232,6 +233,89 @@ export class LeaveService {
 
       return this.mapRequest(linked);
     });
+  }
+
+  async update(
+    id: string,
+    dto: UpdateLeaveRequestDto,
+    payload: JwtPayload,
+  ) {
+    const user = this.toCurrentUser(payload);
+    const row = await this.prisma.leaveRequest.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Leave request not found');
+    if (
+      !can(user, 'leave', 'edit', { employeeId: row.employeeId }) &&
+      row.employeeId !== payload.employeeId
+    ) {
+      throw new ForbiddenException('Cannot update this leave request');
+    }
+    if (row.status !== 'pending') {
+      throw new BadRequestException('Only pending requests can be edited');
+    }
+    if (new Date(dto.endDate) < new Date(dto.startDate)) {
+      throw new BadRequestException('endDate must be on/after startDate');
+    }
+    const leaveType = await this.prisma.leaveType.findUnique({
+      where: { id: dto.leaveTypeId },
+    });
+    if (!leaveType) throw new NotFoundException('Leave type not found');
+
+    const year = new Date(dto.startDate).getFullYear();
+    const balance = await this.ensureBalance(
+      row.employeeId,
+      dto.leaveTypeId,
+      year,
+      Number(leaveType.daysPerYear),
+    );
+    if (Number(balance.remaining) < dto.days) {
+      throw new BadRequestException('Insufficient leave balance');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const leave = await tx.leaveRequest.update({
+        where: { id },
+        data: {
+          leaveTypeId: dto.leaveTypeId,
+          startDate: new Date(dto.startDate),
+          endDate: new Date(dto.endDate),
+          halfDay: dto.halfDay ?? false,
+          halfDayPeriod: dto.halfDayPeriod,
+          days: dto.days,
+          reason: dto.reason,
+          attachmentName: dto.attachmentName,
+        },
+        include: { leaveType: true },
+      });
+      if (leave.approvalId) {
+        await tx.approvalRequest.update({
+          where: { id: leave.approvalId },
+          data: {
+            summary: `${leaveType.name}: ${dto.startDate} → ${dto.endDate} (${dto.days}d)`,
+          },
+        });
+      }
+      return leave;
+    });
+    return this.mapRequest(updated);
+  }
+
+  async deleteRequest(id: string, payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    const row = await this.prisma.leaveRequest.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Leave request not found');
+    if (
+      !can(user, 'leave', 'edit', { employeeId: row.employeeId }) &&
+      row.employeeId !== payload.employeeId
+    ) {
+      throw new ForbiddenException('Cannot delete this leave request');
+    }
+    if (row.status !== 'cancelled' && row.status !== 'rejected') {
+      throw new BadRequestException(
+        'Only cancelled or rejected requests can be deleted',
+      );
+    }
+    await this.prisma.leaveRequest.delete({ where: { id } });
+    return { ok: true };
   }
 
   async cancel(id: string, payload: JwtPayload) {

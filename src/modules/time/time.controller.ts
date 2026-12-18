@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -7,6 +16,7 @@ import type { JwtPayload } from '../../common/roles/types';
 import { AttendanceQueryDto, PunchMetaDto } from './dto/attendance.dto';
 import {
   CreateAttendanceCorrectionDto,
+  UpdateAttendanceCorrectionDto,
   CreateShiftSwapDto,
 } from './dto/attendance-ops.dto';
 import { TimeService } from './time.service';
@@ -97,11 +107,38 @@ export class TimeController {
     return this.time.createCorrection(dto, user);
   }
 
+  @Get('corrections/:id')
+  @RequirePermission('attendance', 'view')
+  @ApiOperation({ summary: 'Get one attendance correction' })
+  getCorrection(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.time.getCorrection(id, user);
+  }
+
+  @Patch('corrections/:id')
+  @RequirePermission('attendance', 'create')
+  @ApiOperation({ summary: 'Update a pending attendance correction' })
+  updateCorrection(
+    @Param('id') id: string,
+    @Body() dto: UpdateAttendanceCorrectionDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.time.updateCorrection(id, dto, user);
+  }
+
   @Post('corrections/:id/cancel')
   @RequirePermission('attendance', 'create')
   @ApiOperation({ summary: 'Cancel a pending attendance correction' })
   cancelCorrection(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.time.cancelCorrection(id, user);
+  }
+
+  @Delete('corrections/:id')
+  @RequirePermission('attendance', 'create')
+  @ApiOperation({
+    summary: 'Delete a cancelled or rejected attendance correction',
+  })
+  deleteCorrection(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.time.deleteCorrection(id, user);
   }
 
   @Get('shift-swaps')

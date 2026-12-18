@@ -9,6 +9,10 @@ import { AppRole, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { can, filterByScope } from '../../common/roles/can';
+import {
+  canViewEmployeePrivateData,
+  toDirectoryEmployeeRecord,
+} from '../../common/roles/employee-directory-privacy';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { CreateEmployeeDto } from './dto/employee.dto';
 import { UpdateEmployeeDto } from './dto/employee.dto';
@@ -118,6 +122,19 @@ export class EmployeesService {
     return requested;
   }
 
+  private presentEmployee(
+    user: CurrentUser,
+    row: ReturnType<EmployeesService['mapRow']>,
+  ) {
+    const target = {
+      employeeId: row.id,
+      departmentId: row.departmentId ?? undefined,
+      managerId: row.managerId,
+    };
+    if (canViewEmployeePrivateData(user, row.id, target)) return row;
+    return toDirectoryEmployeeRecord(row as Record<string, unknown>) as typeof row;
+  }
+
   async findAll(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'employees', 'view')) {
@@ -128,7 +145,9 @@ export class EmployeesService {
       orderBy: { employeeCode: 'asc' },
     });
     const mapped = rows.map((e) => this.mapRow(e));
-    return filterByScope(user, 'employees', 'view', mapped);
+    return filterByScope(user, 'employees', 'view', mapped).map((row) =>
+      this.presentEmployee(user, row),
+    );
   }
 
   async findOne(id: string, payload: JwtPayload) {
@@ -147,7 +166,7 @@ export class EmployeesService {
     ) {
       throw new NotFoundException('Employee not found');
     }
-    return this.mapRow(emp);
+    return this.presentEmployee(user, this.mapRow(emp));
   }
 
   async create(dto: CreateEmployeeDto, payload: JwtPayload) {

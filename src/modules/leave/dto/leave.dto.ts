@@ -55,6 +55,46 @@ export class CreateLeaveRequestDto {
   attachmentName?: string;
 }
 
+/** Update a pending leave request (same fields as create, without employeeId). */
+export class UpdateLeaveRequestDto {
+  @ApiProperty({ example: 'lt-annual' })
+  @IsString()
+  leaveTypeId!: string;
+
+  @ApiProperty({ example: '2026-12-01' })
+  @IsDateString()
+  startDate!: string;
+
+  @ApiProperty({ example: '2026-12-03' })
+  @IsDateString()
+  endDate!: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  halfDay?: boolean;
+
+  @ApiPropertyOptional({ enum: ['am', 'pm'] })
+  @IsOptional()
+  @IsString()
+  halfDayPeriod?: string;
+
+  @ApiProperty({ example: 3 })
+  @IsNumber()
+  @Min(0.5)
+  days!: number;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  reason!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  attachmentName?: string;
+}
+
 export class CreateLeaveTypeDto {
   @ApiPropertyOptional({ description: 'Defaults to lt-{slug} from name' })
   @IsOptional()

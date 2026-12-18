@@ -179,19 +179,22 @@ export function filterByScope<
   )
 }
 
+/**
+ * Salary / net-pay visibility.
+ * - Own payslip: payslip:view on self
+ * - Company aggregates (no target): company-scope payslip or payroll view
+ * - Another employee: payslip:view with that target in scope
+ */
 export function canViewSalary(user: CurrentUser, targetEmployeeId?: string): boolean {
-  if (user.roles.includes('system_admin')) {
-    return can(
-      user,
-      'payslip',
-      'view',
-      targetEmployeeId ? { employeeId: targetEmployeeId } : undefined,
-    )
-  }
   if (targetEmployeeId && targetEmployeeId === user.employeeId) {
     return can(user, 'payslip', 'view', { employeeId: targetEmployeeId })
   }
-  return false
+  if (!targetEmployeeId) {
+    const payslipScope = getScope(user, 'payslip', 'view')
+    const payrollScope = getScope(user, 'payroll', 'view')
+    return payslipScope === 'company' || payrollScope === 'company'
+  }
+  return can(user, 'payslip', 'view', { employeeId: targetEmployeeId })
 }
 
 export function canViewConfidentialDocs(

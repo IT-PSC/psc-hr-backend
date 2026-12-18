@@ -45,8 +45,8 @@ Only these **AppRole** values exist. There is no Super Admin, HR Staff, or Accou
 - **system_admin** — Merges employee, manager, finance, and HR access, plus executive approvals (payroll and recruitment approve) and platform administration of users, roles, and settings.
 - **hr** — Company-wide people operations: employees, organization, time, leave, payroll preparation, workplace, compliance, and also finance and accounts payable. Does not administer users or roles.
 - **finance_manager** — Company finance and accounts payable (ledger through tax and AP specialty), with payroll and payslip visibility. Not a company HR administrator.
-- **manager** — Team lead on top of self-service: approve attendance, leave, overtime, and timesheets; edit roster and probation; view the team calendar and team reports. No finance or accounts-payable modules.
-- **employee** — Self-service at \`own\` scope: profile, attendance, leave, overtime, payslip, documents, training, helpdesk, workplace participation, and resignation.
+- **manager** — Team lead on top of self-service: approve attendance, leave, overtime, and timesheets; edit roster and probation; view the company employee directory (read-only, like finance_manager), team calendar, and team reports. No finance or accounts-payable modules.
+- **employee** — Self-service at \`own\` scope: profile, attendance, leave, overtime, payslip, documents, training, helpdesk, workplace participation, and resignation. Also company calendar (public holidays).
 
 Scopes on each grant are \`own\`, \`team\`, \`department\`, or \`company\`. A wider scope includes the narrower ones.
 

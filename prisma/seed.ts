@@ -155,7 +155,7 @@ async function main() {
     data: {
       id: 'dept-hr',
       code: 'HR',
-      name: 'Human Resources',
+      name: 'HR',
       nameKm: 'ធនធានមនុស្ស',
       companyId: company.id,
       branchId: hq.id,
@@ -188,8 +188,20 @@ async function main() {
     data: {
       id: 'dept-it',
       code: 'IT',
-      name: 'Information Technology',
+      // Keep short SPA labels so API hydrate matches local demo directory
+      name: 'IT',
       nameKm: 'បច្ចេកវិទ្យា',
+      companyId: company.id,
+      branchId: hq.id,
+      status: 'active',
+    },
+  });
+  const sales = await prisma.department.create({
+    data: {
+      id: 'dept-sales',
+      code: 'SALES',
+      name: 'Sales',
+      nameKm: 'ផ្នែកលក់',
       companyId: company.id,
       branchId: hq.id,
       status: 'active',
@@ -211,7 +223,17 @@ async function main() {
     data: {
       id: 'pos-ceo',
       code: 'CEO',
-      name: 'Chief Executive Officer',
+      name: 'CEO',
+      departmentId: mgmt.id,
+      companyId: company.id,
+      status: 'active',
+    },
+  });
+  const posCoo = await prisma.position.create({
+    data: {
+      id: 'pos-coo',
+      code: 'COO',
+      name: 'COO',
       departmentId: mgmt.id,
       companyId: company.id,
       status: 'active',
@@ -237,11 +259,31 @@ async function main() {
       status: 'active',
     },
   });
+  const posSalesMgr = await prisma.position.create({
+    data: {
+      id: 'pos-sales-mgr',
+      code: 'SALES-MGR',
+      name: 'Sales Manager',
+      departmentId: sales.id,
+      companyId: company.id,
+      status: 'active',
+    },
+  });
   const posItMgr = await prisma.position.create({
     data: {
       id: 'pos-it-mgr',
       code: 'IT-MGR',
       name: 'IT Manager',
+      departmentId: it.id,
+      companyId: company.id,
+      status: 'active',
+    },
+  });
+  const posSeniorDev = await prisma.position.create({
+    data: {
+      id: 'pos-senior-dev',
+      code: 'SR-DEV',
+      name: 'Senior Developer',
       departmentId: it.id,
       companyId: company.id,
       status: 'active',
@@ -257,7 +299,7 @@ async function main() {
       status: 'active',
     },
   });
-  await prisma.position.create({
+  const posOpsMgr = await prisma.position.create({
     data: {
       id: 'pos-ops-mgr',
       code: 'OPS-MGR',
@@ -268,7 +310,7 @@ async function main() {
     },
   });
 
-  // Match SPA demo employee ids
+  // Full SPA demo directory (psc-hr-system/src/data/employees.ts) — keep ids/codes in sync
   const adminEmp = await prisma.employee.create({
     data: {
       id: 'emp-01',
@@ -283,6 +325,33 @@ async function main() {
       status: 'active',
       startDate: new Date('2018-01-15'),
       baseSalary: 2500,
+      allowances: 300,
+      deductions: 50,
+      gender: 'male',
+      nationality: 'Cambodian',
+      avatarColor: '#0E9F5A',
+    },
+  });
+
+  const cooEmp = await prisma.employee.create({
+    data: {
+      id: 'emp-02',
+      employeeCode: 'PSC-002',
+      firstName: 'Chan',
+      lastName: 'Sreymom',
+      email: 'chan.sreymom@psc.com.kh',
+      phone: '+855 12 345 002',
+      departmentId: mgmt.id,
+      positionId: posCoo.id,
+      managerId: adminEmp.id,
+      status: 'active',
+      startDate: new Date('2018-06-01'),
+      baseSalary: 2000,
+      allowances: 250,
+      deductions: 40,
+      gender: 'female',
+      nationality: 'Cambodian',
+      avatarColor: '#C9A24B',
     },
   });
 
@@ -296,10 +365,15 @@ async function main() {
       phone: '+855 12 345 003',
       departmentId: it.id,
       positionId: posItMgr.id,
-      managerId: adminEmp.id,
+      managerId: cooEmp.id,
       status: 'active',
       startDate: new Date('2019-03-01'),
       baseSalary: 1800,
+      allowances: 200,
+      deductions: 35,
+      gender: 'male',
+      nationality: 'Cambodian',
+      avatarColor: '#2563EB',
     },
   });
 
@@ -313,10 +387,37 @@ async function main() {
       phone: '+855 12 345 004',
       departmentId: hr.id,
       positionId: posHr.id,
-      managerId: adminEmp.id,
+      managerId: cooEmp.id,
       status: 'active',
       startDate: new Date('2019-08-15'),
       baseSalary: 1500,
+      allowances: 180,
+      deductions: 30,
+      gender: 'female',
+      nationality: 'Cambodian',
+      avatarColor: '#DB2777',
+    },
+  });
+
+  const salesEmp = await prisma.employee.create({
+    data: {
+      id: 'emp-05',
+      employeeCode: 'PSC-005',
+      firstName: 'Lim',
+      lastName: 'Rithy',
+      email: 'lim.rithy@psc.com.kh',
+      phone: '+855 12 345 005',
+      departmentId: sales.id,
+      positionId: posSalesMgr.id,
+      managerId: cooEmp.id,
+      status: 'active',
+      startDate: new Date('2020-01-10'),
+      baseSalary: 1400,
+      allowances: 350,
+      deductions: 28,
+      gender: 'male',
+      nationality: 'Cambodian',
+      avatarColor: '#7C3AED',
     },
   });
 
@@ -330,10 +431,81 @@ async function main() {
       phone: '+855 12 345 006',
       departmentId: finance.id,
       positionId: posFin.id,
-      managerId: adminEmp.id,
+      managerId: cooEmp.id,
       status: 'active',
       startDate: new Date('2020-04-01'),
       baseSalary: 1450,
+      allowances: 160,
+      deductions: 30,
+      gender: 'female',
+      nationality: 'Cambodian',
+      avatarColor: '#0891B2',
+    },
+  });
+
+  const opsEmp = await prisma.employee.create({
+    data: {
+      id: 'emp-07',
+      employeeCode: 'PSC-007',
+      firstName: 'Vann',
+      lastName: 'Bopha',
+      email: 'vann.bopha@psc.com.kh',
+      phone: '+855 12 345 007',
+      departmentId: ops.id,
+      positionId: posOpsMgr.id,
+      managerId: cooEmp.id,
+      status: 'active',
+      startDate: new Date('2020-07-01'),
+      baseSalary: 1350,
+      allowances: 150,
+      deductions: 25,
+      gender: 'female',
+      nationality: 'Cambodian',
+      avatarColor: '#D97706',
+    },
+  });
+
+  await prisma.employee.create({
+    data: {
+      id: 'emp-08',
+      employeeCode: 'PSC-008',
+      firstName: 'Chea',
+      lastName: 'Sokha',
+      email: 'chea.sokha@psc.com.kh',
+      phone: '+855 12 345 008',
+      departmentId: it.id,
+      positionId: posSeniorDev.id,
+      managerId: managerEmp.id,
+      status: 'active',
+      startDate: new Date('2021-02-01'),
+      baseSalary: 1200,
+      allowances: 100,
+      deductions: 24,
+      gender: 'male',
+      nationality: 'Cambodian',
+      avatarColor: '#DC2626',
+    },
+  });
+
+  await prisma.employee.create({
+    data: {
+      id: 'emp-09',
+      employeeCode: 'PSC-009',
+      firstName: 'James',
+      lastName: 'Wilson',
+      email: 'james.wilson@psc.com.kh',
+      phone: '+855 12 345 009',
+      departmentId: it.id,
+      positionId: posSeniorDev.id,
+      managerId: managerEmp.id,
+      status: 'active',
+      startDate: new Date('2021-05-15'),
+      baseSalary: 1600,
+      allowances: 120,
+      deductions: 32,
+      gender: 'male',
+      nationality: 'American',
+      avatarColor: '#059669',
     },
   });
 
@@ -351,11 +523,18 @@ async function main() {
       status: 'active',
       startDate: new Date('2022-01-10'),
       baseSalary: 850,
+      allowances: 80,
+      deductions: 17,
+      gender: 'female',
+      nationality: 'Cambodian',
+      avatarColor: '#4F46E5',
     },
   });
 
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
+  // One User per Employee (employeeId is unique). Login emails stay @psc.local;
+  // Employee.email matches SPA @psc.com.kh directory records.
   const personas: {
     email: string;
     employeeId: string;
@@ -528,9 +707,14 @@ async function main() {
   const year = new Date().getFullYear();
   const empIds = [
     adminEmp.id,
+    cooEmp.id,
     managerEmp.id,
     hrEmp.id,
+    salesEmp.id,
     financeEmp.id,
+    opsEmp.id,
+    'emp-08',
+    'emp-09',
     employeeEmp.id,
   ];
   for (const employeeId of empIds) {
@@ -617,7 +801,9 @@ async function main() {
     });
   }
 
-  console.log(`Created ${personas.length} demo users (password: ${PASSWORD})`);
+  console.log(
+    `Created ${personas.length} demo users + 10 employees matching SPA seed (password: ${PASSWORD})`,
+  );
   console.log(`Created ${byKey.size} permission grants`);
   console.log(`Created ${leaveTypes.length} leave types + balances for ${year}`);
   const contractTpl = await prisma.contractTemplate.create({

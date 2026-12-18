@@ -87,6 +87,7 @@ const employeePerms: Permission[] = [
   p('leave', 'create', 'own'),
   p('leave', 'view', 'own'),
   p('roster', 'view', 'own'),
+  p('team_calendar', 'view', 'company'),
   p('payslip', 'view', 'own'),
   p('contracts', 'view', 'own'),
   p('documents', 'view', 'own'),
@@ -115,26 +116,30 @@ const employeePerms: Permission[] = [
   p('onboarding', 'view', 'own'),
   p('onboarding', 'edit', 'own'),
   p('resignation', 'create', 'own'),
+  /** Personal Settings (not company admin console). */
+  p('settings', 'view', 'own'),
 ]
 
 const managerPerms: Permission[] = [
   ...employeePerms,
   p('dashboard', 'view', 'team'),
-  p('employees', 'view', 'team'),
-  p('employees', 'edit', 'team'),
+  // Company directory read-only (same as finance_manager); no employees edit/create
+  p('employees', 'view', 'company'),
   p('attendance', 'view', 'team'),
   p('attendance', 'approve', 'team'),
   p('timesheet', 'view', 'team'),
   p('timesheet', 'approve', 'team'),
   p('overtime', 'approve', 'team'),
   p('leave', 'view', 'team'),
+  p('leave', 'create', 'team'),
   p('leave', 'approve', 'team'),
   p('roster', 'view', 'team'),
   p('roster', 'edit', 'team'),
   p('probation', 'view', 'team'),
   p('probation', 'edit', 'team'),
-  p('recruitment', 'create', 'team'),
   p('recruitment', 'view', 'team'),
+  p('recruitment', 'create', 'team'),
+  p('recruitment', 'edit', 'team'),
   p('onboarding', 'view', 'team'),
   p('onboarding', 'edit', 'team'),
   p('performance', 'edit', 'team'),
@@ -386,12 +391,20 @@ function withoutFinanceModules(perms: Permission[]): Permission[] {
 }
 
 /** Default permission matrix — seed / Reset to default in Settings */
+/** Employee role: company people directory (read-only). Private fields are redacted for peers. */
+const employeeRolePerms: Permission[] = [
+  ...employeePerms.filter(
+    (perm) => !(perm.module === 'employees' && perm.action === 'view'),
+  ),
+  p('employees', 'view', 'company'),
+]
+
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   system_admin: systemAdminPerms,
   hr: hrPerms,
   finance_manager: financeManagerPerms,
   manager: managerPerms,
-  employee: employeePerms,
+  employee: employeeRolePerms,
 }
 
 /** Deep-clone default matrix for store seed */
@@ -419,6 +432,47 @@ export function migrateRolePermissions(
       let saved = raw[role].map((perm) => ({ ...perm }))
       if (role === 'manager') {
         saved = withoutFinanceModules(saved)
+        // Company directory read-only (match finance_manager)
+        let hasEmployeesView = false
+        saved = saved
+          .filter(
+            (perm) =>
+              !(perm.module === 'employees' && perm.action === 'edit'),
+          )
+          .map((perm) => {
+            if (perm.module === 'employees' && perm.action === 'view') {
+              hasEmployeesView = true
+              return { ...perm, scope: 'company' as Scope }
+            }
+            return perm
+          })
+        if (!hasEmployeesView) {
+          saved.push(p('employees', 'view', 'company'))
+        }
+        // Ensure vacancy/application updates work (create alone is not enough)
+        if (
+          !saved.some(
+            (perm) =>
+              perm.module === 'recruitment' && perm.action === 'edit',
+          )
+        ) {
+          saved.push(p('recruitment', 'edit', 'team'))
+        }
+      }
+      // Keep personal Settings for employee / manager / finance_manager
+      if (
+        role === 'employee' ||
+        role === 'manager' ||
+        role === 'finance_manager'
+      ) {
+        if (
+          !saved.some(
+            (perm) =>
+              perm.module === 'settings' && perm.action === 'view',
+          )
+        ) {
+          saved.push(p('settings', 'view', 'own'))
+        }
       }
       const savedModules = new Set(saved.map((p) => p.module))
       for (const def of ROLE_PERMISSIONS[role]) {

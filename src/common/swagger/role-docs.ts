@@ -55,9 +55,9 @@ function roleBlurb(role: AppRole): string {
     case 'finance_manager':
       return 'Company finance and accounts payable with payroll/payslip visibility. Not company HR admin.';
     case 'manager':
-      return 'Team lead: approvals, roster, probation, team calendar/reports. No finance or AP.';
+      return 'Team lead: approvals, roster, probation, company employee directory (read-only), team calendar/reports. No finance or AP.';
     case 'employee':
-      return 'Self-service at own scope (profile, time, leave, payslip, workplace participation).';
+      return 'Self-service at own scope (profile, time, leave, payslip, workplace) plus company calendar.';
     default:
       return '';
   }

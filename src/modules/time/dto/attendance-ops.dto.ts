@@ -27,6 +27,28 @@ export class CreateAttendanceCorrectionDto {
   reason!: string;
 }
 
+/** Update a pending correction (same fields as create, without employeeId). */
+export class UpdateAttendanceCorrectionDto {
+  @ApiProperty({ example: '2026-11-18' })
+  @IsDateString()
+  date!: string;
+
+  @ApiProperty({ example: '08:05', description: 'HH:mm or ISO datetime' })
+  @IsString()
+  @MinLength(1)
+  correctCheckIn!: string;
+
+  @ApiProperty({ example: '17:10', description: 'HH:mm or ISO datetime' })
+  @IsString()
+  @MinLength(1)
+  correctCheckOut!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  reason!: string;
+}
+
 export class CreateShiftSwapDto {
   @ApiProperty()
   @IsString()

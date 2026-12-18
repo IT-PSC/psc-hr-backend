@@ -1,6 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
+import type { JwtPayload } from '../../common/roles/types';
 import { DashboardService } from './dashboard.service';
 
 @ApiTags('Dashboard')
@@ -11,8 +13,10 @@ export class DashboardController {
 
   @Get('summary')
   @RequirePermission('dashboard', 'view')
-  @ApiOperation({ summary: 'Company operations snapshot for the dashboard' })
-  summary() {
-    return this.dashboard.summary();
+  @ApiOperation({
+    summary: 'Operations snapshot for the dashboard (scoped by role)',
+  })
+  summary(@CurrentUser() user: JwtPayload) {
+    return this.dashboard.summary(user);
   }
 }
