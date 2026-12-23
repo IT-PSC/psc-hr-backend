@@ -145,9 +145,10 @@ export class EmployeesService {
       orderBy: { employeeCode: 'asc' },
     });
     const mapped = rows.map((e) => this.mapRow(e));
-    return filterByScope(user, 'employees', 'view', mapped).map((row) =>
-      this.presentEmployee(user, row),
-    );
+    return filterByScope(user, 'employees', 'view', mapped).map((row) => ({
+      ...this.presentEmployee(user, row),
+      phone: row.phone,
+    }));
   }
 
   async findOne(id: string, payload: JwtPayload) {

@@ -22,6 +22,12 @@ export class PayslipsService {
     };
   }
 
+  private canViewUnpublished(user: CurrentUser) {
+    return user.roles.some(
+      (role) => role === 'hr' || role === 'system_admin' || role === 'finance_manager',
+    );
+  }
+
   private map(row: {
     id: string;
     employeeId: string;
@@ -72,10 +78,7 @@ export class PayslipsService {
     if (query.month) where.month = query.month;
     if (query.employeeId) where.employeeId = query.employeeId;
     // employees only see published/paid own slips unless HR
-    const company = ['hr', 'system_admin', 'finance_manager'].some((r) =>
-      user.roles.includes(r as never),
-    );
-    if (!company) {
+    if (!this.canViewUnpublished(user)) {
       where.employeeId = payload.employeeId ?? '__none__';
       where.OR = [{ published: true }, { status: 'paid' }, { status: 'published' }];
     }
@@ -156,6 +159,14 @@ export class PayslipsService {
       !can(user, 'payslip', 'view', { employeeId: row.employeeId })
     ) {
       throw new ForbiddenException('Cannot view this payslip');
+    }
+    if (
+      !this.canViewUnpublished(user) &&
+      !row.published &&
+      row.status !== 'paid' &&
+      row.status !== 'published'
+    ) {
+      throw new NotFoundException('Payslip not found');
     }
     return this.map(row);
   }
