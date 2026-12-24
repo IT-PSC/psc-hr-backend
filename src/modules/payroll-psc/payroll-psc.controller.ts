@@ -39,29 +39,37 @@ export class PayrollPscController {
   @RequirePermission('payroll', 'create')
   @ApiOperation({ summary: 'Create draft payroll run (optional lines)' })
   @ApiResponse({ status: 201 })
-  create(@Body() dto: CreatePayrollRunDto) {
-    return this.payroll.createDraft(dto);
+  create(@Body() dto: CreatePayrollRunDto, @CurrentUser() user: JwtPayload) {
+    return this.payroll.createDraft(dto, user.employeeId ?? user.sub);
   }
 
   @Put('runs/:id/lines')
   @RequirePermission('payroll', 'edit')
   @ApiOperation({ summary: 'Replace payroll lines (draft/returned only)' })
-  replaceLines(@Param('id') id: string, @Body() dto: ReplacePayrollLinesDto) {
-    return this.payroll.replaceLines(id, dto.lines);
+  replaceLines(
+    @Param('id') id: string,
+    @Body() dto: ReplacePayrollLinesDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.payroll.replaceLines(id, dto.lines, user.employeeId ?? user.sub);
   }
 
   @Post('runs/:id/submit')
   @RequirePermission('payroll', 'edit')
   @ApiOperation({ summary: 'Submit draft → awaiting_md_approval' })
-  submit(@Param('id') id: string) {
-    return this.payroll.submit(id);
+  submit(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.payroll.submit(id, user.employeeId ?? user.sub);
   }
 
   @Post('runs/:id/return')
   @RequirePermission('payroll', 'approve')
   @ApiOperation({ summary: 'Return awaiting run for edits' })
-  returnRun(@Param('id') id: string, @Body() dto: DecisionNoteDto) {
-    return this.payroll.returnRun(id, dto.note);
+  returnRun(
+    @Param('id') id: string,
+    @Body() dto: DecisionNoteDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.payroll.returnRun(id, dto.note, user.employeeId ?? user.sub);
   }
 
   @Post('runs/:id/approve-md')
@@ -77,7 +85,7 @@ export class PayrollPscController {
   @Post('runs/:id/mark-paid')
   @RequirePermission('payroll', 'edit')
   @ApiOperation({ summary: 'Mark md_approved run as paid' })
-  markPaid(@Param('id') id: string) {
-    return this.payroll.markPaid(id);
+  markPaid(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.payroll.markPaid(id, user.employeeId ?? user.sub);
   }
 }

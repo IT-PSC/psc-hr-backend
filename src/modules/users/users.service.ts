@@ -6,7 +6,7 @@ import {
 import { AppRole, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import type { AppRole as RoleName } from '../../common/roles/types';
+import type { AppRole as RoleName, JwtPayload } from '../../common/roles/types';
 import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
 
 @Injectable()
@@ -30,7 +30,7 @@ export class UsersService {
     return users.map((user) => this.map(user));
   }
 
-  async create(dto: CreateUserDto) {
+  async create(dto: CreateUserDto, actor: JwtPayload) {
     if (dto.employeeId) {
       const employee = await this.prisma.employee.findUnique({
         where: { id: dto.employeeId },
@@ -39,17 +39,29 @@ export class UsersService {
     }
     const passwordHash = await bcrypt.hash(dto.password, 10);
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          email: dto.email.toLowerCase(),
-          passwordHash,
-          employeeId: dto.employeeId,
-          active: dto.active ?? true,
-          roles: {
-            create: dto.roles.map((role) => ({ role: role as AppRole })),
+      const user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            email: dto.email.toLowerCase(),
+            passwordHash,
+            employeeId: dto.employeeId,
+            active: dto.active ?? true,
+            roles: {
+              create: dto.roles.map((role) => ({ role: role as AppRole })),
+            },
           },
-        },
-        include: { roles: true, employee: true },
+          include: { roles: true, employee: true },
+        });
+        await tx.auditLog.create({
+          data: {
+            module: 'users',
+            action: 'create',
+            actorId: actor.employeeId ?? actor.sub,
+            targetId: created.id,
+            detail: `roles: ${dto.roles.join(', ')}`,
+          },
+        });
+        return created;
       });
       return this.map(user);
     } catch (e) {
@@ -58,8 +70,11 @@ export class UsersService {
     }
   }
 
-  async update(id: string, dto: UpdateUserDto) {
-    const existing = await this.prisma.user.findUnique({ where: { id } });
+  async update(id: string, dto: UpdateUserDto, actor: JwtPayload) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id },
+      include: { roles: true },
+    });
     if (!existing) throw new NotFoundException('User not found');
     if (dto.employeeId) {
       const employee = await this.prisma.employee.findUnique({
@@ -83,6 +98,24 @@ export class UsersService {
             });
           }
         }
+        const changes = [
+          dto.roles &&
+            `roles: ${existing.roles.map((r) => r.role).join(', ')} → ${dto.roles.join(', ')}`,
+          dto.active !== undefined &&
+            `active: ${existing.active} → ${dto.active}`,
+          dto.employeeId !== undefined &&
+            `employeeId: ${existing.employeeId ?? '-'} → ${dto.employeeId ?? '-'}`,
+          dto.password && 'password reset',
+        ].filter(Boolean);
+        await tx.auditLog.create({
+          data: {
+            module: 'users',
+            action: 'update',
+            actorId: actor.employeeId ?? actor.sub,
+            targetId: id,
+            detail: changes.join('; '),
+          },
+        });
         return tx.user.update({
           where: { id },
           data: {

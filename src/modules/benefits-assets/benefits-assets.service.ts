@@ -36,6 +36,9 @@ export class BenefitsAssetsService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'benefits', 'view')) return { items: [] };
     const rows = await this.prisma.benefitPlan.findMany({
+      where: user.roles.length === 1 && user.roles[0] === 'employee'
+        ? { enrollments: { some: { employeeId: user.employeeId, status: 'enrolled' } } }
+        : undefined,
       orderBy: { name: 'asc' },
     });
     return {

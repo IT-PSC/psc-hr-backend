@@ -116,15 +116,27 @@ const employeePerms: Permission[] = [
   p('onboarding', 'view', 'own'),
   p('onboarding', 'edit', 'own'),
   p('resignation', 'create', 'own'),
-  /** Personal Settings (not company admin console). */
+  /** Personal Settings page (language/theme/privacy) — not company admin. */
   p('settings', 'view', 'own'),
 ]
 
+const TEAM_VIEW_MODULES = new Set<Module>([
+  'dashboard', 'employees', 'attendance', 'timesheet', 'leave', 'roster', 'probation',
+  'approvals', 'overtime', 'performance', 'training', 'benefits', 'assets',
+])
+
 const managerPerms: Permission[] = [
-  ...employeePerms,
+  ...employeePerms.filter(({ module, action }) =>
+    module !== 'contracts' && module !== 'settings' && module !== 'team_calendar' &&
+    module !== 'onboarding' && module !== 'recognition' &&
+    !(action === 'view' && TEAM_VIEW_MODULES.has(module)) &&
+    !(action === 'edit' && module === 'performance') &&
+    !(action === 'create' && module === 'leave'),
+  ),
   p('dashboard', 'view', 'team'),
-  // Company directory read-only (same as finance_manager); no employees edit/create
-  p('employees', 'view', 'company'),
+  p('employees', 'view', 'team'),
+  p('contracts', 'view', 'team'),
+  p('onboarding', 'view', 'team'),
   p('attendance', 'view', 'team'),
   p('attendance', 'approve', 'team'),
   p('timesheet', 'view', 'team'),
@@ -137,37 +149,46 @@ const managerPerms: Permission[] = [
   p('roster', 'edit', 'team'),
   p('probation', 'view', 'team'),
   p('probation', 'edit', 'team'),
-  p('recruitment', 'view', 'team'),
-  p('recruitment', 'create', 'team'),
-  p('recruitment', 'edit', 'team'),
-  p('onboarding', 'view', 'team'),
-  p('onboarding', 'edit', 'team'),
   p('performance', 'edit', 'team'),
   p('performance', 'approve', 'team'),
   p('training', 'approve', 'team'),
   p('reports', 'view', 'team'),
   p('reports', 'export', 'team'),
   p('approvals', 'view', 'team'),
-  p('approvals', 'create', 'team'),
   p('approvals', 'approve', 'team'),
   p('team_calendar', 'view', 'team'),
-  p('employee_relations', 'view', 'own'),
-  p('employee_relations', 'view', 'team'),
-  p('employee_relations', 'create', 'team'),
-  // Keep company-wide recognition (employee base is now own-only)
-  p('recognition', 'view', 'company'),
-  p('recognition', 'create', 'company'),
+  p('overtime', 'view', 'team'),
+  p('performance', 'view', 'team'),
+  p('training', 'view', 'team'),
+  p('recognition', 'view', 'team'),
+  p('recognition', 'create', 'team'),
+  p('benefits', 'view', 'team'),
+  p('assets', 'view', 'team'),
 ]
+
+const FINANCE_SELF_SERVICE_MODULES = new Set<Module>([
+  'profile', 'leave', 'letters', 'settings', 'notifications', 'documents', 'approvals',
+])
 
 /** Finance Manager — ledger, A/P, payroll post/confirm (not company HR admin). */
 const financeManagerPerms: Permission[] = [
-  ...employeePerms,
+  ...employeePerms.filter(({ module, action }) =>
+    FINANCE_SELF_SERVICE_MODULES.has(module) &&
+    (module !== 'leave' || action === 'create'),
+  ),
   p('dashboard', 'view', 'company'),
   p('employees', 'view', 'company'),
-  p('organization', 'view', 'company'),
   p('attendance', 'view', 'company'),
   p('leave', 'view', 'company'),
+  p('overtime', 'view', 'company'),
+  p('roster', 'view', 'company'),
+  p('benefits', 'view', 'company'),
+  p('assets', 'view', 'company'),
   p('payroll', 'view', 'company'),
+  p('payroll', 'create', 'company'),
+  p('payroll', 'edit', 'company'),
+  // No payroll:approve — MD approval belongs to System Admin only
+  p('payroll', 'export', 'company'),
   p('payslip', 'view', 'company'),
   p('finance', 'view', 'company'),
   p('finance', 'create', 'company'),
@@ -181,13 +202,12 @@ const financeManagerPerms: Permission[] = [
   p('accounts_payable', 'approve', 'company'),
   p('accounts_payable', 'export', 'company'),
   ...functionPerms(AP_FUNCTION_MODULES, AP_ACTIONS, 'company'),
-  p('reports', 'view', 'company'),
-  p('reports', 'export', 'company'),
   p('approvals', 'view', 'company'),
   p('approvals', 'approve', 'company'),
   p('team_calendar', 'view', 'company'),
   p('contracts', 'view', 'company'),
-  p('documents', 'view', 'company'),
+  p('announcements', 'view', 'company'),
+  p('policies', 'view', 'company'),
 ]
 
 const hrPerms: Permission[] = [
@@ -228,8 +248,6 @@ const hrPerms: Permission[] = [
   p('roster', 'edit', 'company'),
   p('roster', 'create', 'company'),
   p('payroll', 'view', 'company'),
-  p('payroll', 'create', 'company'),
-  p('payroll', 'edit', 'company'),
   p('payslip', 'view', 'company'),
   p('contracts', 'view', 'company'),
   p('contracts', 'create', 'company'),
@@ -286,25 +304,12 @@ const hrPerms: Permission[] = [
   p('suggestions', 'create', 'company'),
   p('suggestions', 'edit', 'company'),
   p('settings', 'manage_settings', 'company'),
-  p('audit_log', 'view', 'company'),
   p('team_calendar', 'view', 'company'),
   p('employee_relations', 'view', 'company'),
   p('employee_relations', 'create', 'company'),
   p('employee_relations', 'edit', 'company'),
   p('employee_relations', 'delete', 'company'),
   p('employee_relations', 'export', 'company'),
-  p('accounts_payable', 'view', 'company'),
-  p('accounts_payable', 'create', 'company'),
-  p('accounts_payable', 'edit', 'company'),
-  p('accounts_payable', 'approve', 'company'),
-  p('accounts_payable', 'export', 'company'),
-  ...functionPerms(AP_FUNCTION_MODULES, AP_ACTIONS, 'company'),
-  p('finance', 'view', 'company'),
-  p('finance', 'create', 'company'),
-  p('finance', 'edit', 'company'),
-  p('finance', 'approve', 'company'),
-  p('finance', 'export', 'company'),
-  ...functionPerms(FINANCE_FUNCTION_MODULES, FINANCE_ACTIONS, 'company'),
 ]
 
 /** Former CEO executive grants (company oversight + key approvals). */
@@ -378,33 +383,76 @@ const systemAdminPerms: Permission[] = mergePerms(
   [p('employee_relations', 'view', 'own')],
 )
 
-const FINANCE_MODULE_SET = new Set<Module>([
-  'finance',
-  'accounts_payable',
-  ...FINANCE_FUNCTION_MODULES,
-  ...AP_FUNCTION_MODULES,
-])
-
-/** Strip Finance/A/P from persisted manager matrices (moved to finance_manager). */
-function withoutFinanceModules(perms: Permission[]): Permission[] {
-  return perms.filter((perm) => !FINANCE_MODULE_SET.has(perm.module))
+export function restrictManagerPermissions(permissions: Permission[]): Permission[] {
+  return permissions.flatMap((permission) => {
+    const allowed = managerPerms.find(
+      (grant) => grant.module === permission.module && grant.action === permission.action,
+    )
+    return allowed ? [{
+      ...permission,
+      scope: scopeRank(permission.scope) > scopeRank(allowed.scope) ? allowed.scope : permission.scope,
+    }] : []
+  })
 }
 
-/** Default permission matrix — seed / Reset to default in Settings */
-/** Employee role: company people directory (read-only). Private fields are redacted for peers. */
-const employeeRolePerms: Permission[] = [
-  ...employeePerms.filter(
-    (perm) => !(perm.module === 'employees' && perm.action === 'view'),
-  ),
-  p('employees', 'view', 'company'),
-]
+function employeeSelfServicePermissions(permissions: Permission[]): Permission[] {
+  return permissions
+    .filter(({ module, action }) =>
+      (module !== 'probation' || action === 'view') &&
+      (module !== 'onboarding' || action === 'view') &&
+      !(module === 'training' && action === 'create'),
+    )
+    .map((permission) =>
+      permission.module === 'employees' || permission.module === 'team_calendar'
+        ? { ...permission, scope: 'own' }
+        : permission,
+    )
+}
+
+/** Persisted Finance Manager overrides can narrow grants within the role. */
+export function restrictFinanceManagerPermissions(permissions: Permission[]): Permission[] {
+  return permissions.flatMap((permission) => {
+    const allowed = financeManagerPerms.find(
+      (grant) => grant.module === permission.module && grant.action === permission.action,
+    )
+    if (!allowed) return []
+    return [{
+      ...permission,
+      scope: scopeRank(permission.scope) > scopeRank(allowed.scope)
+        ? allowed.scope
+        : permission.scope,
+    }]
+  })
+}
+
+export function restrictEmployeePermissions(permissions: Permission[]): Permission[] {
+  const allowed = employeeSelfServicePermissions(employeePerms)
+  return permissions.flatMap((permission) => {
+    const grant = allowed.find(
+      (candidate) => candidate.module === permission.module && candidate.action === permission.action,
+    )
+    return grant ? [{
+      ...permission,
+      scope: scopeRank(permission.scope) > scopeRank(grant.scope) ? grant.scope : permission.scope,
+    }] : []
+  })
+}
+
+export function restrictHrPermissions(permissions: Permission[]): Permission[] {
+  return permissions.filter(({ module, action }) =>
+    module !== 'finance' && !FINANCE_FUNCTION_MODULES.includes(module as typeof FINANCE_FUNCTION_MODULES[number]) &&
+    module !== 'accounts_payable' && !AP_FUNCTION_MODULES.includes(module as typeof AP_FUNCTION_MODULES[number]) &&
+    module !== 'audit_log' && module !== 'users' && module !== 'roles' &&
+    ((module !== 'payroll' && module !== 'payslip') || action === 'view'),
+  )
+}
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   system_admin: systemAdminPerms,
   hr: hrPerms,
   finance_manager: financeManagerPerms,
   manager: managerPerms,
-  employee: employeeRolePerms,
+  employee: employeeSelfServicePermissions(employeePerms),
 }
 
 /** Deep-clone default matrix for store seed */
@@ -431,38 +479,16 @@ export function migrateRolePermissions(
     if (Array.isArray(raw[role]) && raw[role].length > 0) {
       let saved = raw[role].map((perm) => ({ ...perm }))
       if (role === 'manager') {
-        saved = withoutFinanceModules(saved)
-        // Company directory read-only (match finance_manager)
-        let hasEmployeesView = false
-        saved = saved
-          .filter(
-            (perm) =>
-              !(perm.module === 'employees' && perm.action === 'edit'),
-          )
-          .map((perm) => {
-            if (perm.module === 'employees' && perm.action === 'view') {
-              hasEmployeesView = true
-              return { ...perm, scope: 'company' as Scope }
-            }
-            return perm
-          })
-        if (!hasEmployeesView) {
-          saved.push(p('employees', 'view', 'company'))
-        }
-        // Ensure vacancy/application updates work (create alone is not enough)
-        if (
-          !saved.some(
-            (perm) =>
-              perm.module === 'recruitment' && perm.action === 'edit',
-          )
-        ) {
-          saved.push(p('recruitment', 'edit', 'team'))
+        saved = restrictManagerPermissions(saved)
+        for (const grant of managerPerms) {
+          if (!saved.some((perm) => perm.module === grant.module && perm.action === grant.action)) {
+            saved.push({ ...grant })
+          }
         }
       }
       // Keep personal Settings for employee / manager / finance_manager
       if (
         role === 'employee' ||
-        role === 'manager' ||
         role === 'finance_manager'
       ) {
         if (
@@ -474,13 +500,22 @@ export function migrateRolePermissions(
           saved.push(p('settings', 'view', 'own'))
         }
       }
+      if (role === 'hr') saved = restrictHrPermissions(saved)
+      if (role === 'finance_manager') {
+        saved = restrictFinanceManagerPermissions(saved)
+        for (const grant of financeManagerPerms) {
+          if (!saved.some((perm) => perm.module === grant.module && perm.action === grant.action)) {
+            saved.push({ ...grant })
+          }
+        }
+      }
       const savedModules = new Set(saved.map((p) => p.module))
       for (const def of ROLE_PERMISSIONS[role]) {
         if (!savedModules.has(def.module)) {
           saved.push({ ...def })
         }
       }
-      base[role] = saved
+      base[role] = role === 'employee' ? restrictEmployeePermissions(saved) : saved
     }
   }
   // Always ensure finance_manager exists even if older localStorage had no key
@@ -618,4 +653,16 @@ export function isSensitiveSystemAdminGrant(
     return true
   }
   return false
+}
+
+// System Administrators hold every module/action; the audit log stays append-only.
+for (const group of MATRIX_MODULE_GROUPS) {
+  for (const module of group.modules) {
+    for (const action of MATRIX_ACTIONS) {
+      if (module === 'audit_log' && action !== 'view') continue
+      if (!systemAdminPerms.some((grant) => grant.module === module && grant.action === action)) {
+        systemAdminPerms.push(p(module, action, 'company'))
+      }
+    }
+  }
 }

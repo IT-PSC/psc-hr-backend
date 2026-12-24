@@ -82,6 +82,7 @@ export class SettingsController {
   }
 
   @Put('approval-chains')
+  @RequirePermission('roles', 'edit')
   @ApiOperation({ summary: 'Upsert approval chain by requestType' })
   upsertChain(@Body() dto: UpsertApprovalChainDto) {
     return this.settings.upsertChain(dto);

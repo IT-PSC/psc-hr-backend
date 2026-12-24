@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can } from '../../common/roles/can';
+import { can, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   CreateRosterPeriodDto,
@@ -26,13 +26,28 @@ export class RosterService {
     };
   }
 
+  /** Roster rows the viewer may read; undefined = all. */
+  private entryScope(user: CurrentUser) {
+    const scope = getScope(user, 'roster', 'view');
+    if (scope === 'own') return { employeeId: user.employeeId };
+    if (scope === 'team') {
+      return { employeeId: { in: [user.employeeId, ...(user.teamIds ?? [])] } };
+    }
+    return undefined;
+  }
+
   async listPeriods(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'roster', 'view')) return { items: [] };
+    const entries = this.entryScope(user);
     const rows = await this.prisma.rosterPeriod.findMany({
+      where:
+        entries && !can(user, 'roster', 'edit')
+          ? { entries: { some: entries } }
+          : undefined,
       orderBy: { startDate: 'desc' },
       take: 50,
-      include: { _count: { select: { entries: true } } },
+      include: { _count: { select: { entries: { where: entries } } } },
     });
     return {
       items: rows.map((r) => ({
@@ -53,11 +68,14 @@ export class RosterService {
     if (!can(user, 'roster', 'view')) {
       throw new ForbiddenException('Missing permission: roster:view');
     }
+    const entries = this.entryScope(user);
     const row = await this.prisma.rosterPeriod.findUnique({
       where: { id },
-      include: { entries: true },
+      include: { entries: { where: entries } },
     });
-    if (!row) throw new NotFoundException('Roster period not found');
+    if (!row || (entries && !row.entries.length && !can(user, 'roster', 'edit'))) {
+      throw new NotFoundException('Roster period not found');
+    }
     return {
       id: row.id,
       title: row.title,
@@ -132,6 +150,13 @@ export class RosterService {
       throw new BadRequestException('Cannot edit published roster');
     }
     if (!dto.cells?.length) return { upserted: 0 };
+    if (
+      dto.cells.some(
+        (cell) => !can(user, 'roster', 'edit', { employeeId: cell.employeeId }),
+      )
+    ) {
+      throw new ForbiddenException('Roster includes employees outside your team');
+    }
 
     let upserted = 0;
     for (const cell of dto.cells) {

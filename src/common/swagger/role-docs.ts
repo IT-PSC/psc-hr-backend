@@ -51,13 +51,13 @@ function roleBlurb(role: AppRole): string {
     case 'system_admin':
       return 'Full platform merge (employee + manager + finance + HR + users/roles).';
     case 'hr':
-      return 'Company HR operations including payroll prep, workplace, compliance, finance, and AP. No users/roles admin.';
+      return 'Company HR operations, workplace, and compliance. Payroll is read-only. No finance, AP, users/roles, or audit log.';
     case 'finance_manager':
-      return 'Company finance and accounts payable with payroll/payslip visibility. Not company HR admin.';
+      return 'Company finance, accounts payable, and payroll preparation (no MD approval). Read-only employee and time data.';
     case 'manager':
-      return 'Team lead: approvals, roster, probation, company employee directory (read-only), team calendar/reports. No finance or AP.';
+      return 'Team lead over direct and indirect reports: approvals, roster, probation reviews, team calendar/reports. No employee relations, recruitment, finance, or AP.';
     case 'employee':
-      return 'Self-service at own scope (profile, time, leave, payslip, workplace) plus company calendar.';
+      return 'Self-service at own scope (profile, time, leave, payslip, workplace) plus public holidays.';
     default:
       return '';
   }

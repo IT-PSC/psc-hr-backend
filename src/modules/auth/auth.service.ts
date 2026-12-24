@@ -9,6 +9,7 @@ import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import type { StringValue } from 'ms';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { reportingTeamIds } from '../../common/roles/reporting-team';
 import type { AppRole, JwtPayload } from '../../common/roles/types';
 import { LoginDto } from './dto/login.dto';
 import { TwoFactorVerifyDto } from './dto/two-factor.dto';
@@ -168,7 +169,7 @@ export class AuthService {
       where: { id: userId },
       include: {
         roles: true,
-        employee: { include: { reports: { select: { id: true } } } },
+        employee: true,
       },
     });
     if (!user || !user.active) {
@@ -176,7 +177,14 @@ export class AuthService {
     }
 
     const roles = user.roles.map((r) => r.role as AppRole);
-    const teamIds = user.employee?.reports.map((r) => r.id) ?? [];
+    const teamIds = user.employeeId
+      ? reportingTeamIds(
+          await this.prisma.employee.findMany({
+            select: { id: true, managerId: true },
+          }),
+          user.employeeId,
+        )
+      : [];
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
@@ -233,7 +241,7 @@ export class AuthService {
       where: { email: email.toLowerCase() },
       include: {
         roles: true,
-        employee: { include: { reports: { select: { id: true } } } },
+        employee: true,
       },
     });
     if (!user || !user.active) {

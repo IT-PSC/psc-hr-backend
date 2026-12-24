@@ -9,7 +9,7 @@ import { copyFile, unlink, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can } from '../../common/roles/can';
+import { can, hasCompanyScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 
 export type UploadedMulterFile = {
@@ -77,15 +77,7 @@ export class FilesService {
     payload: JwtPayload,
     row: { employeeId: string | null; visibility: string; uploadedById: string },
   ) {
-    if (can(user, 'documents', 'view') && user.roles.some((r) => r === 'hr' || r === 'system_admin' || r === 'finance_manager' || r === 'manager')) {
-      // company/team viewers: allow unless hr_only and employee-only scope — check scope via can on target
-      if (can(user, 'documents', 'view')) {
-        const companyish = ['hr', 'system_admin', 'finance_manager'].some((r) =>
-          user.roles.includes(r as never),
-        );
-        if (companyish) return true;
-      }
-    }
+    if (hasCompanyScope(user, 'documents', 'view')) return true;
     const isOwnerEmployee =
       row.employeeId &&
       payload.employeeId &&
@@ -94,7 +86,11 @@ export class FilesService {
     if (isUploader) return true;
     if (isOwnerEmployee && row.visibility === 'employee_visible') return true;
     if (isOwnerEmployee && can(user, 'documents', 'view')) return true;
-    return can(user, 'documents', 'view') && !row.employeeId;
+    return (
+      can(user, 'documents', 'view') &&
+      !row.employeeId &&
+      row.visibility !== 'hr_only'
+    );
   }
 
   async list(payload: JwtPayload, employeeId?: string) {
@@ -102,9 +98,7 @@ export class FilesService {
     if (!can(user, 'documents', 'view')) {
       return { items: [] };
     }
-    const companyWide = ['hr', 'system_admin', 'finance_manager'].some((r) =>
-      user.roles.includes(r as never),
-    );
+    const companyWide = hasCompanyScope(user, 'documents', 'view');
     const rows = await this.prisma.storedFile.findMany({
       where: {
         deletedAt: null,

@@ -36,7 +36,7 @@ export class ProbationController {
   }
 
   @Patch('settings')
-  @RequirePermission('probation', 'edit')
+  @RequirePermission('probation', 'edit', 'company')
   @ApiOperation({ summary: 'Patch probation management settings' })
   patchSettings(@Body() dto: PatchProbationSettingsDto) {
     return this.probation.patchSettings(dto);
@@ -57,7 +57,7 @@ export class ProbationController {
   }
 
   @Post('cases')
-  @RequirePermission('probation', 'edit')
+  @RequirePermission('probation', 'edit', 'company')
   @ApiOperation({ summary: 'Create probation case' })
   create(
     @Body() dto: CreateProbationCaseDto,
@@ -78,7 +78,7 @@ export class ProbationController {
   }
 
   @Post('cases/:id/decide')
-  @RequirePermission('probation', 'edit')
+  @RequirePermission('probation', 'edit', 'company')
   @ApiOperation({ summary: 'Final probation decision' })
   decide(
     @Param('id') id: string,

@@ -24,7 +24,7 @@ export class RosterController {
   }
 
   @Put('shift-codes')
-  @RequirePermission('roster', 'edit')
+  @RequirePermission('roster', 'edit', 'company')
   @ApiOperation({ summary: 'Create/update shift code' })
   upsertShift(
     @Body() dto: UpsertShiftCodeDto,

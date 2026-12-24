@@ -9,7 +9,9 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
+import type { JwtPayload } from '../../common/roles/types';
 import {
   CreateBranchDto,
   CreateCompanyDto,
@@ -106,10 +108,10 @@ export class OrgController {
   }
 
   @Get('departments')
-  @RequirePermission('organization', 'view')
-  @ApiOperation({ summary: 'List departments' })
-  departments() {
-    return this.org.departments();
+  @RequirePermission('employees', 'view', 'team')
+  @ApiOperation({ summary: 'List departments (managers: their team’s only)' })
+  departments(@CurrentUser() user: JwtPayload) {
+    return this.org.visibleDepartments(user);
   }
 
   @Post('departments')

@@ -355,7 +355,18 @@ export class OnboardingService {
       orderBy: { scheduledAt: 'asc' },
       take: 500,
     });
-    return { items: rows.map((r) => this.mapTraining(r)) };
+    const cases = await this.prisma.onboardingCase.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => r.caseId))] } },
+      select: { id: true, employeeId: true },
+    });
+    const visible = new Set(
+      filterByScope(user, 'onboarding', 'view', cases).map((c) => c.id),
+    );
+    return {
+      items: rows
+        .filter((r) => visible.has(r.caseId))
+        .map((r) => this.mapTraining(r)),
+    };
   }
 
   async createTraining(

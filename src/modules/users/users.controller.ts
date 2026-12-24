@@ -28,8 +28,8 @@ export class UsersController {
   @Post()
   @RequirePermission('users', 'create')
   @ApiOperation({ summary: 'Create user with bcrypt password and roles' })
-  create(@Body() dto: CreateUserDto) {
-    return this.users.create(dto);
+  create(@Body() dto: CreateUserDto, @CurrentUser() actor: JwtPayload) {
+    return this.users.create(dto, actor);
   }
 
   @Patch(':id')
@@ -37,7 +37,11 @@ export class UsersController {
   @ApiOperation({
     summary: 'Update user active flag, roles, password, or employee link',
   })
-  update(@Param('id') id: string, @Body() dto: UpdateUserDto) {
-    return this.users.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateUserDto,
+    @CurrentUser() actor: JwtPayload,
+  ) {
+    return this.users.update(id, dto, actor);
   }
 }

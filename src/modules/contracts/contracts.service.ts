@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, canViewSalary, filterByScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   ContractListQueryDto,
@@ -70,6 +70,18 @@ export class ContractsService {
     };
   }
 
+  /** Pay is hidden from line managers; internal notes are for contract editors only. */
+  private present(user: CurrentUser, row: Parameters<ContractsService['map']>[0]) {
+    const contract = this.map(row);
+    return {
+      ...contract,
+      salary: canViewSalary(user, row.employeeId) ? contract.salary : undefined,
+      notes: can(user, 'contracts', 'edit', { employeeId: row.employeeId })
+        ? contract.notes
+        : undefined,
+    };
+  }
+
   async listTemplates() {
     const rows = await this.prisma.contractTemplate.findMany({
       orderBy: { name: 'asc' },
@@ -131,7 +143,7 @@ export class ContractsService {
         user,
         'contracts',
         'view',
-        rows.map((r) => this.map(r)),
+        rows.map((r) => this.present(user, r)),
       ),
     };
   }
@@ -143,7 +155,7 @@ export class ContractsService {
     if (!can(user, 'contracts', 'view', { employeeId: row.employeeId })) {
       throw new ForbiddenException('Cannot view this contract');
     }
-    return this.map(row);
+    return this.present(user, row);
   }
 
   async create(dto: CreateContractDto, payload: JwtPayload) {

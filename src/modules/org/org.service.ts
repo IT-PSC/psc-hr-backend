@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { hasCompanyScope } from '../../common/roles/can';
+import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   CreateBranchDto,
   CreateCompanyDto,
@@ -42,6 +44,23 @@ export class OrgService {
     const row = await this.prisma.orgBranch.findUnique({ where: { id } });
     if (!row) throw new NotFoundException('Branch not found');
     return row;
+  }
+
+  async visibleDepartments(payload: JwtPayload) {
+    const user: CurrentUser = {
+      employeeId: payload.employeeId ?? '',
+      roles: payload.roles ?? [],
+      departmentId: payload.departmentId,
+      teamIds: payload.teamIds,
+    };
+    const departments = await this.departments();
+    if (hasCompanyScope(user, 'employees', 'view')) return departments;
+    const team = await this.prisma.employee.findMany({
+      where: { id: { in: [user.employeeId, ...(user.teamIds ?? [])] } },
+      select: { departmentId: true },
+    });
+    const ids = new Set(team.map((e) => e.departmentId));
+    return departments.filter((d) => ids.has(d.id));
   }
 
   departments() {

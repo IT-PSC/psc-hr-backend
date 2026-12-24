@@ -7,7 +7,9 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
+import type { JwtPayload } from '../../common/roles/types';
 import { PermissionItemDto } from './dto/rbac.dto';
 import { RbacService } from './rbac.service';
 
@@ -47,8 +49,9 @@ export class RbacController {
       }),
     )
     body: PermissionItemDto[],
+    @CurrentUser() user: JwtPayload,
   ) {
-    return this.rbac.replacePermissions(role, body);
+    return this.rbac.replacePermissions(role, body, user);
   }
 
   @Get('matrix')

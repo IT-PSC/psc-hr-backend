@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, filterByScope, getScope, hasCompanyScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   CreateCycleDto,
@@ -33,7 +33,9 @@ export class PerformanceService {
   async listCycles(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'performance', 'view')) return { items: [] };
+    const own = getScope(user, 'performance', 'view') === 'own';
     const rows = await this.prisma.performanceCycle.findMany({
+      where: own ? { participantIds: { has: user.employeeId } } : undefined,
       orderBy: { startDate: 'desc' },
       take: 100,
     });
@@ -45,7 +47,7 @@ export class PerformanceService {
         endDate: r.endDate,
         status: r.status,
         ratingScale: r.ratingScale,
-        participantIds: r.participantIds,
+        participantIds: own ? [user.employeeId] : r.participantIds,
         createdBy: r.createdBy,
         createdAt: r.createdAt.toISOString(),
       })),
@@ -54,8 +56,11 @@ export class PerformanceService {
 
   async createCycle(dto: CreateCycleDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'performance', 'create') && !can(user, 'performance', 'edit')) {
-      throw new ForbiddenException('Missing permission: performance:create');
+    if (
+      !hasCompanyScope(user, 'performance', 'create') &&
+      !hasCompanyScope(user, 'performance', 'edit')
+    ) {
+      throw new ForbiddenException('Missing permission to manage performance cycles');
     }
     const row = await this.prisma.performanceCycle.create({
       data: {
@@ -82,8 +87,11 @@ export class PerformanceService {
 
   async updateCycle(id: string, dto: UpdateCycleDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'performance', 'edit') && !can(user, 'performance', 'create')) {
-      throw new ForbiddenException('Missing permission: performance:edit');
+    if (
+      !hasCompanyScope(user, 'performance', 'create') &&
+      !hasCompanyScope(user, 'performance', 'edit')
+    ) {
+      throw new ForbiddenException('Missing permission to manage performance cycles');
     }
     const existing = await this.prisma.performanceCycle.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Performance cycle not found');
@@ -109,6 +117,9 @@ export class PerformanceService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'performance', 'view')) return { items: [] };
     const rows = await this.prisma.performanceGoal.findMany({
+      where: getScope(user, 'performance', 'view') === 'own'
+        ? { employeeId: user.employeeId }
+        : undefined,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -138,6 +149,13 @@ export class PerformanceService {
     if (!can(user, 'performance', 'edit') && !can(user, 'performance', 'create')) {
       throw new ForbiddenException('Missing permission: performance:edit');
     }
+    const target = { employeeId: dto.employeeId };
+    if (
+      !can(user, 'performance', 'edit', target) &&
+      !can(user, 'performance', 'create', target)
+    ) {
+      throw new ForbiddenException('Cannot edit another employee’s performance record');
+    }
     const row = await this.prisma.performanceGoal.create({
       data: {
         employeeId: dto.employeeId,
@@ -164,6 +182,9 @@ export class PerformanceService {
     }
     const existing = await this.prisma.performanceGoal.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Goal not found');
+    if (!can(user, 'performance', 'edit', { employeeId: existing.employeeId })) {
+      throw new ForbiddenException('Cannot edit another employee’s performance record');
+    }
     const row = await this.prisma.performanceGoal.update({
       where: { id },
       data: {
@@ -190,6 +211,9 @@ export class PerformanceService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'performance', 'view')) return { items: [] };
     const rows = await this.prisma.performanceReview.findMany({
+      where: getScope(user, 'performance', 'view') === 'own'
+        ? { employeeId: user.employeeId }
+        : undefined,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -221,6 +245,13 @@ export class PerformanceService {
     if (!can(user, 'performance', 'edit') && !can(user, 'performance', 'create')) {
       throw new ForbiddenException('Missing permission: performance:edit');
     }
+    const target = { employeeId: dto.employeeId };
+    if (
+      !can(user, 'performance', 'edit', target) &&
+      !can(user, 'performance', 'create', target)
+    ) {
+      throw new ForbiddenException('Cannot edit another employee’s performance record');
+    }
     const row = await this.prisma.performanceReview.create({
       data: {
         employeeId: dto.employeeId,
@@ -248,6 +279,9 @@ export class PerformanceService {
       where: { id },
     });
     if (!existing) throw new NotFoundException('Review not found');
+    if (!can(user, 'performance', 'edit', { employeeId: existing.employeeId })) {
+      throw new ForbiddenException('Cannot edit another employee’s performance record');
+    }
     const data: Record<string, unknown> = {
       rating: dto.rating,
       selfRating: dto.selfRating,

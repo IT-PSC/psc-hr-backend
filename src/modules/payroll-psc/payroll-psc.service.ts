@@ -85,7 +85,13 @@ export class PayrollPscService {
     return this.mapRun(run);
   }
 
-  async createDraft(dto: CreatePayrollRunDto) {
+  private audit(action: string, runId: string, actorId?: string, detail?: string) {
+    return this.prisma.auditLog.create({
+      data: { module: 'payroll', action, targetId: runId, actorId, detail },
+    });
+  }
+
+  async createDraft(dto: CreatePayrollRunDto, actorId?: string) {
     const lines = dto.lines ?? [];
     const totalAmount =
       dto.totalAmount ?? (lines.length ? this.sumNet(lines) : 0);
@@ -115,10 +121,11 @@ export class PayrollPscService {
       },
       include: { lines: true },
     });
+    await this.audit('create', run.id, actorId, `${run.periodYm}, total ${totalAmount}`);
     return this.mapRun(run);
   }
 
-  async replaceLines(runId: string, lines: PayrollLineDto[]) {
+  async replaceLines(runId: string, lines: PayrollLineDto[], actorId?: string) {
     const run = await this.prisma.pscPayrollRun.findUnique({
       where: { id: runId },
     });
@@ -152,10 +159,11 @@ export class PayrollPscService {
         include: { lines: true },
       });
     });
+    await this.audit('lines_replaced', runId, actorId, `${lines.length} lines, total ${totalAmount}`);
     return this.mapRun(updated);
   }
 
-  async submit(runId: string) {
+  async submit(runId: string, actorId?: string) {
     const run = await this.prisma.pscPayrollRun.findUnique({
       where: { id: runId },
       include: { lines: true },
@@ -175,10 +183,11 @@ export class PayrollPscService {
       },
       include: { lines: true },
     });
+    await this.audit('submit', runId, actorId, `${updated.periodYm} submitted for MD approval`);
     return this.mapRun(updated);
   }
 
-  async returnRun(runId: string, note?: string) {
+  async returnRun(runId: string, note?: string, actorId?: string) {
     const run = await this.prisma.pscPayrollRun.findUnique({
       where: { id: runId },
       include: { lines: true },
@@ -196,6 +205,7 @@ export class PayrollPscService {
       },
       include: { lines: true },
     });
+    await this.audit('return', runId, actorId, note);
     return this.mapRun(updated);
   }
 
@@ -233,6 +243,8 @@ export class PayrollPscService {
       include: { lines: true },
     });
 
+    await this.audit('md_approve', runId, actorId, `${run.periodYm}, total ${amount}`);
+
     const eventId = `payroll.psc.approved:${runId}`;
     const event = await this.events.emit(
       eventId,
@@ -257,7 +269,7 @@ export class PayrollPscService {
     return { run: this.mapRun(updated), eventId };
   }
 
-  async markPaid(runId: string) {
+  async markPaid(runId: string, actorId?: string) {
     const run = await this.prisma.pscPayrollRun.findUnique({
       where: { id: runId },
       include: { lines: true },
@@ -275,6 +287,7 @@ export class PayrollPscService {
       },
       include: { lines: true },
     });
+    await this.audit('mark_paid', runId, actorId, `${updated.periodYm}, total ${Number(updated.totalAmount)}`);
     return this.mapRun(updated);
   }
 }

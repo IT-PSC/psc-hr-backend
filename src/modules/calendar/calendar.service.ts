@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can } from '../../common/roles/can';
+import { getScope, can } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { CreateBlackoutDto, CreateHolidayDto } from './dto/calendar.dto';
 
@@ -23,7 +23,8 @@ export class CalendarService {
 
   async events(payload: JwtPayload, from?: string, to?: string) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'team_calendar', 'view') && !can(user, 'leave', 'view')) {
+    const scope = getScope(user, 'team_calendar', 'view');
+    if (!scope) {
       return { items: [] };
     }
     const fromDate = from ?? new Date().toISOString().slice(0, 10);
@@ -31,23 +32,31 @@ export class CalendarService {
       to ??
       new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 
+    const employeeScope =
+      scope === 'company' ? {} :
+      scope === 'team' ? { employeeId: { in: [user.employeeId, ...(user.teamIds ?? [])] } } :
+      scope === 'department' && user.departmentId
+        ? { employee: { departmentId: user.departmentId } }
+        : { employeeId: user.employeeId };
+
     const [holidays, leaves, roster, blackouts] = await Promise.all([
       this.prisma.publicHoliday.findMany({
         where: { date: { gte: fromDate, lte: toDate } },
       }),
       this.prisma.leaveRequest.findMany({
         where: {
-          status: { in: ['pending', 'approved'] },
+          ...employeeScope,
+          status: { in: ['pending', 'pending_manager', 'pending_super_admin', 'approved'] },
           startDate: { lte: new Date(toDate) },
           endDate: { gte: new Date(fromDate) },
         },
         take: 500,
       }),
       this.prisma.rosterEntry.findMany({
-        where: { date: { gte: fromDate, lte: toDate } },
+        where: { ...employeeScope, date: { gte: fromDate, lte: toDate } },
         take: 2000,
       }),
-      this.prisma.leaveBlackout.findMany({
+      scope === 'own' ? Promise.resolve([]) : this.prisma.leaveBlackout.findMany({
         where: {
           startDate: { lte: toDate },
           endDate: { gte: fromDate },
@@ -80,14 +89,20 @@ export class CalendarService {
         label: b.name,
       });
     }
-    for (const l of leaves) {
-      items.push({
-        id: `lv-${l.id}`,
-        date: l.startDate.toISOString().slice(0, 10),
-        type: l.status === 'pending' ? 'leave_pending' : 'leave',
-        label: `Leave (${l.status})`,
-        employeeId: l.employeeId,
-      });
+    for (const leave of leaves) {
+      const start = Math.max(leave.startDate.getTime(), Date.parse(fromDate));
+      const end = Math.min(leave.endDate.getTime(), Date.parse(toDate));
+      const approved = leave.status === 'approved';
+      for (let day = start; day <= end; day += 86400000) {
+        const date = new Date(day).toISOString().slice(0, 10);
+        items.push({
+          id: `lv-${leave.id}-${date}`,
+          date,
+          type: approved ? 'leave' : 'leave_pending',
+          label: approved ? 'Leave (approved)' : 'Leave (pending)',
+          employeeId: leave.employeeId,
+        });
+      }
     }
     for (const r of roster) {
       items.push({

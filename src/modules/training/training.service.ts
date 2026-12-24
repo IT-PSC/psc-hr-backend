@@ -87,6 +87,9 @@ export class TrainingService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'training', 'view')) return { items: [] };
     const rows = await this.prisma.course.findMany({
+      where: user.roles.length === 1 && user.roles[0] === 'employee'
+        ? { enrollments: { some: { employeeId: user.employeeId } } }
+        : undefined,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -162,8 +165,8 @@ export class TrainingService {
   async enroll(dto: EnrollDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     if (
-      !can(user, 'training', 'create') &&
-      !can(user, 'training', 'edit') &&
+      !can(user, 'training', 'create', { employeeId: dto.employeeId }) &&
+      !can(user, 'training', 'edit', { employeeId: dto.employeeId }) &&
       dto.employeeId !== payload.employeeId
     ) {
       throw new ForbiddenException('Missing permission: training:create');
@@ -198,8 +201,8 @@ export class TrainingService {
     const isOwner = existing.employeeId === payload.employeeId;
     if (
       !isOwner &&
-      !can(user, 'training', 'edit') &&
-      !can(user, 'training', 'approve')
+      !can(user, 'training', 'edit', { employeeId: existing.employeeId }) &&
+      !can(user, 'training', 'approve', { employeeId: existing.employeeId })
     ) {
       throw new ForbiddenException('Cannot update this enrollment');
     }

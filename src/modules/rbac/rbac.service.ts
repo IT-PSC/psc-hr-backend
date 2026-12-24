@@ -2,7 +2,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Action, AppRole, Scope } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ROLE_PERMISSIONS } from '../../common/roles/matrix';
-import type { AppRole as RoleName, Permission } from '../../common/roles/types';
+import type {
+  AppRole as RoleName,
+  JwtPayload,
+  Permission,
+} from '../../common/roles/types';
 import { PermissionItemDto } from './dto/rbac.dto';
 
 const ROLES: RoleName[] = [
@@ -61,7 +65,11 @@ export class RbacService {
     return out;
   }
 
-  async replacePermissions(role: string, items: PermissionItemDto[]) {
+  async replacePermissions(
+    role: string,
+    items: PermissionItemDto[],
+    actor: JwtPayload,
+  ) {
     this.assertRole(role);
     const deduped = new Map<string, PermissionItemDto>();
     for (const item of items) {
@@ -78,6 +86,18 @@ export class RbacService {
       ...(data.length
         ? [this.prisma.permissionGrant.createMany({ data })]
         : []),
+      this.prisma.auditLog.create({
+        data: {
+          module: 'roles',
+          action: 'permissions_replaced',
+          actorId: actor.employeeId ?? actor.sub,
+          targetId: role,
+          detail: data
+            .map((g) => `${g.module}:${g.action}:${g.scope}`)
+            .sort()
+            .join(', '),
+        },
+      }),
     ]);
     return data.map((row) => this.toPermission(row));
   }

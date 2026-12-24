@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, filterByScope, isFinanceApproverOnly } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { LeaveService } from '../leave/leave.service';
 import { LifecycleService } from '../lifecycle/lifecycle.service';
@@ -18,6 +18,8 @@ import { TimesheetService } from '../timesheet/timesheet.service';
 import { WorkplaceService } from '../workplace/workplace.service';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'returned';
+
+const FINANCE_APPROVAL_TYPES = new Set(['payroll', 'expense']);
 
 @Injectable()
 export class ApprovalsService {
@@ -86,8 +88,15 @@ export class ApprovalsService {
       ...this.map(r),
       employeeId: r.requesterId,
     }));
+    const visible = filterByScope(user, 'approvals', 'view', mapped);
     return {
-      items: filterByScope(user, 'approvals', 'view', mapped),
+      items: isFinanceApproverOnly(user)
+        ? visible.filter(
+            (r) =>
+              FINANCE_APPROVAL_TYPES.has(r.type) ||
+              r.requesterId === user.employeeId,
+          )
+        : visible,
     };
   }
 
@@ -148,6 +157,29 @@ export class ApprovalsService {
     return this.decide(id, payload, 'returned', note);
   }
 
+  /** Row-level rule: whose request, and which types, this approver may decide. */
+  private assertCanDecide(
+    user: CurrentUser,
+    payload: JwtPayload,
+    row: { type: string; requesterId: string },
+  ) {
+    if (!can(user, 'approvals', 'approve', { employeeId: row.requesterId })) {
+      throw new ForbiddenException('This request is outside your team');
+    }
+    if (user.roles.includes('system_admin')) return;
+    if (
+      row.requesterId === payload.employeeId ||
+      row.requesterId === payload.sub
+    ) {
+      throw new ForbiddenException('You cannot decide your own request');
+    }
+    if (isFinanceApproverOnly(user) && !FINANCE_APPROVAL_TYPES.has(row.type)) {
+      throw new ForbiddenException(
+        'Finance can only decide payroll and expense requests',
+      );
+    }
+  }
+
   private async decide(
     id: string,
     payload: JwtPayload,
@@ -160,6 +192,7 @@ export class ApprovalsService {
     }
     const row = await this.prisma.approvalRequest.findUnique({ where: { id } });
     if (!row) throw new NotFoundException('Approval not found');
+    this.assertCanDecide(user, payload, row);
     if (row.status !== 'pending') {
       throw new BadRequestException(`Approval already ${row.status}`);
     }

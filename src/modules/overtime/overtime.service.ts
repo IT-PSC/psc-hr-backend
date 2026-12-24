@@ -143,7 +143,8 @@ export class OvertimeService {
     if (!row) throw new NotFoundException('Overtime request not found');
     const user = this.toCurrentUser(payload);
     const isOwner = row.employeeId === payload.employeeId;
-    if (!isOwner && !can(user, 'overtime', 'approve')) {
+    if (!isOwner &&
+      !can(user, 'overtime', 'approve', { employeeId: row.employeeId })) {
       throw new ForbiddenException('Cannot cancel this request');
     }
     if (row.status !== 'pending') {

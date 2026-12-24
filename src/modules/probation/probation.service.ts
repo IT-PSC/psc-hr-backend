@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, filterByScope, hasCompanyScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   CreateProbationCaseDto,
@@ -177,7 +177,7 @@ export class ProbationService {
 
   async create(dto: CreateProbationCaseDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'probation', 'edit')) {
+    if (!hasCompanyScope(user, 'probation', 'edit')) {
       throw new ForbiddenException('Missing permission: probation:edit');
     }
     const row = await this.prisma.probationCase.create({
@@ -200,6 +200,18 @@ export class ProbationService {
     }
     const existing = await this.prisma.probationCase.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Probation case not found');
+    if (!can(user, 'probation', 'edit', { employeeId: existing.employeeId })) {
+      throw new ForbiddenException('This employee is outside your team');
+    }
+    // Final outcomes go through decide(), which needs company scope
+    if (
+      dto.status &&
+      dto.status !== existing.status &&
+      ['confirmed', 'extended', 'terminated'].includes(dto.status) &&
+      !hasCompanyScope(user, 'probation', 'edit')
+    ) {
+      throw new ForbiddenException('Only HR can record the final decision');
+    }
     const row = await this.prisma.probationCase.update({
       where: { id },
       data: {
@@ -214,7 +226,7 @@ export class ProbationService {
 
   async decide(id: string, dto: DecideProbationDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'probation', 'edit')) {
+    if (!hasCompanyScope(user, 'probation', 'edit')) {
       throw new ForbiddenException('Missing permission: probation:edit');
     }
     const existing = await this.prisma.probationCase.findUnique({ where: { id } });
@@ -249,7 +261,7 @@ export class ProbationService {
     if (!cse) throw new NotFoundException('Probation case not found');
     const isSelf =
       dto.type === 'self' && payload.employeeId === cse.employeeId;
-    if (!isSelf && !can(user, 'probation', 'edit')) {
+    if (!isSelf && !can(user, 'probation', 'edit', { employeeId: cse.employeeId })) {
       throw new ForbiddenException('Missing permission: probation:edit');
     }
     const status = dto.status ?? 'draft';
@@ -306,6 +318,9 @@ export class ProbationService {
     }
     const cse = await this.prisma.probationCase.findUnique({ where: { id: caseId } });
     if (!cse) throw new NotFoundException('Probation case not found');
+    if (!can(user, 'probation', 'edit', { employeeId: cse.employeeId })) {
+      throw new ForbiddenException('This employee is outside your team');
+    }
     const row = await this.prisma.probationPip.create({
       data: {
         caseId,
@@ -335,6 +350,9 @@ export class ProbationService {
     }
     const existing = await this.prisma.probationPip.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('PIP not found');
+    if (!can(user, 'probation', 'edit', { employeeId: existing.employeeId })) {
+      throw new ForbiddenException('This employee is outside your team');
+    }
     const row = await this.prisma.probationPip.update({
       where: { id },
       data: {
@@ -355,6 +373,11 @@ export class ProbationService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'probation', 'edit')) {
       throw new ForbiddenException('Missing permission: probation:edit');
+    }
+    const existing = await this.prisma.probationPip.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('PIP not found');
+    if (!can(user, 'probation', 'edit', { employeeId: existing.employeeId })) {
+      throw new ForbiddenException('This employee is outside your team');
     }
     await this.prisma.probationPip.delete({ where: { id } }).catch(() => {
       throw new NotFoundException('PIP not found');

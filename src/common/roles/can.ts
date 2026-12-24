@@ -98,6 +98,14 @@ export function getScope(
   module: Module,
   action: Action,
 ): Scope | null {
+  // Append-only for everyone, readable by System Admin only
+  if (module === 'audit_log') {
+    return action === 'view' && user.roles.includes('system_admin')
+      ? 'company'
+      : null
+  }
+  if (user.roles.includes('system_admin')) return 'company'
+
   const perms = collectPermissions(user.roles).filter(
     (p) => p.module === module && p.action === action,
   )
@@ -148,6 +156,24 @@ export function can(
   const scope = getScope(user, module, action)
   if (!scope) return false
   return targetInScope(user, scope, target)
+}
+
+/** Finance Manager without HR / System Admin: approvals are limited to finance types. */
+export function isFinanceApproverOnly(user: CurrentUser): boolean {
+  return (
+    user.roles.includes('finance_manager') &&
+    !user.roles.includes('hr') &&
+    !user.roles.includes('system_admin')
+  )
+}
+
+/** True only when the grant covers every row (master data, settings, final decisions). */
+export function hasCompanyScope(
+  user: CurrentUser,
+  module: Module,
+  action: Action,
+): boolean {
+  return getScope(user, module, action) === 'company'
 }
 
 function resolveEmployeeKey(item: {
