@@ -329,7 +329,7 @@ async function main() {
       deductions: 50,
       gender: 'male',
       nationality: 'Cambodian',
-      avatarColor: '#0E9F5A',
+      avatarColor: '#13734A',
     },
   });
 
@@ -646,7 +646,7 @@ async function main() {
       carryOver: true,
       maxCarryOver: 5,
       rosterCode: 'AL',
-      color: '#0E9F5A',
+      color: '#13734A',
     },
     {
       id: 'lt-sick',
@@ -739,7 +739,7 @@ async function main() {
         label: 'Work Day',
         labelKm: 'ថ្ងៃធ្វើការ',
         timeRange: '08:00-17:00',
-        color: '#0E9F5A',
+        color: '#EEF1F5',
         dayValue: 1,
         isOff: false,
       },

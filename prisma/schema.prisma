@@ -507,6 +507,7 @@ model Notification {
   read               Boolean  @default(false)
   link               String?
   approvalRequestId  String?
+  dismissedAt        DateTime?
   meta               Json?
   createdAt          DateTime @default(now())
 

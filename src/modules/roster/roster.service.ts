@@ -158,27 +158,27 @@ export class RosterService {
       throw new ForbiddenException('Roster includes employees outside your team');
     }
 
-    let upserted = 0;
-    for (const cell of dto.cells) {
-      await this.prisma.rosterEntry.upsert({
-        where: {
-          periodId_employeeId_date: {
+    const entries = await this.prisma.$transaction(
+      dto.cells.map((cell) =>
+        this.prisma.rosterEntry.upsert({
+          where: {
+            periodId_employeeId_date: {
+              periodId,
+              employeeId: cell.employeeId,
+              date: cell.date,
+            },
+          },
+          create: {
             periodId,
             employeeId: cell.employeeId,
             date: cell.date,
+            shiftCode: cell.shiftCode,
           },
-        },
-        create: {
-          periodId,
-          employeeId: cell.employeeId,
-          date: cell.date,
-          shiftCode: cell.shiftCode,
-        },
-        update: { shiftCode: cell.shiftCode },
-      });
-      upserted += 1;
-    }
-    return { upserted };
+          update: { shiftCode: cell.shiftCode },
+        }),
+      ),
+    );
+    return { upserted: entries.length };
   }
 
   async listShiftCodes() {

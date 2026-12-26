@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can } from '../../common/roles/can';
+import { can, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 
 export const DEFAULT_NOTIFICATION_SETTINGS = {
@@ -119,6 +119,7 @@ export class NotificationsService {
     const userId = payload.sub;
     const where: Prisma.NotificationWhereInput = {
       userId,
+      dismissedAt: null,
       ...(unreadOnly ? { read: false } : {}),
     };
     const [rows, unreadCount] = await Promise.all([
@@ -127,14 +128,14 @@ export class NotificationsService {
         orderBy: { createdAt: 'desc' },
         take: 100,
       }),
-      this.prisma.notification.count({ where: { userId, read: false } }),
+      this.prisma.notification.count({ where: { userId, read: false, dismissedAt: null } }),
     ]);
     return { items: rows.map((r) => this.map(r)), unreadCount };
   }
 
   async unreadCount(payload: JwtPayload) {
     const count = await this.prisma.notification.count({
-      where: { userId: payload.sub, read: false },
+      where: { userId: payload.sub, read: false, dismissedAt: null },
     });
     return { count };
   }
@@ -152,7 +153,7 @@ export class NotificationsService {
     if (!row) throw new NotFoundException('Notification not found');
     const user = this.toCurrentUser(payload);
     const isOwner = row.userId === payload.sub;
-    const canEditCompany = can(user, 'notifications', 'edit');
+    const canEditCompany = getScope(user, 'notifications', 'edit') === 'company';
     if (!isOwner && !canEditCompany) {
       throw new ForbiddenException('Cannot mark this notification');
     }
@@ -166,13 +167,24 @@ export class NotificationsService {
     return this.map(updated);
   }
 
+  async dismiss(id: string, payload: JwtPayload) {
+    if (!can(this.toCurrentUser(payload), 'notifications', 'edit')) {
+      throw new ForbiddenException('Missing permission: notifications:edit');
+    }
+    await this.prisma.notification.updateMany({
+      where: { id, userId: payload.sub, dismissedAt: null },
+      data: { dismissedAt: new Date(), read: true },
+    });
+    return { dismissed: true };
+  }
+
   async markAllRead(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'notifications', 'view') && !can(user, 'notifications', 'edit')) {
       throw new ForbiddenException('Missing permission: notifications');
     }
     const result = await this.prisma.notification.updateMany({
-      where: { userId: payload.sub, read: false },
+      where: { userId: payload.sub, read: false, dismissedAt: null },
       data: { read: true },
     });
     return { updated: result.count };

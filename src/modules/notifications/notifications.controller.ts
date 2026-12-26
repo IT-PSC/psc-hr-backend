@@ -78,6 +78,13 @@ export class NotificationsController {
     return this.notifications.create(user, dto);
   }
 
+  @Patch(':id/dismiss')
+  @RequirePermission('notifications', 'edit')
+  @ApiOperation({ summary: 'Dismiss my notification' })
+  dismiss(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.notifications.dismiss(id, user);
+  }
+
   @Patch(':id/read')
   @RequirePermission('notifications', 'edit')
   @ApiOperation({ summary: 'Mark notification as read' })
