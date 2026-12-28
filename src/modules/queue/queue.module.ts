@@ -4,31 +4,28 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ExportsProcessor } from '../../workers/processors/exports.processor';
 import { PunchRemindersProcessor } from '../../workers/processors/punch-reminders.processor';
 import { TelegramProcessor } from '../../workers/processors/telegram.processor';
+import { FilesModule } from '../files/files.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { ExportService } from './export.service';
 import {
   QUEUE_EXPORTS,
   QUEUE_PUNCH_REMINDERS,
   QUEUE_TELEGRAM,
 } from './queue.constants';
 import { QueueController } from './queue.controller';
+import { PunchReminderScheduler } from './punch-reminder.scheduler';
 import { QueueService } from './queue.service';
 
 @Module({})
 export class QueueModule {
   static register(): DynamicModule {
-    const enabled = (process.env.REDIS_ENABLED ?? 'true').toLowerCase() !== 'false';
+    const enabled =
+      (process.env.REDIS_ENABLED ?? 'true').toLowerCase() !== 'false';
     if (!enabled) {
       return {
         module: QueueModule,
-        providers: [
-          {
-            provide: QueueService,
-            useValue: {
-              enqueuePunchReminder: async () => ({ id: 'redis-disabled' }),
-              enqueueTelegram: async () => ({ id: 'redis-disabled' }),
-              enqueueExport: async () => ({ id: 'redis-disabled' }),
-            },
-          },
-        ],
+        imports: [NotificationsModule, FilesModule],
+        providers: [ExportService, QueueService],
         controllers: [QueueController],
         exports: [QueueService],
       };
@@ -37,6 +34,8 @@ export class QueueModule {
     return {
       module: QueueModule,
       imports: [
+        NotificationsModule,
+        FilesModule,
         BullModule.forRootAsync({
           imports: [ConfigModule],
           inject: [ConfigService],
@@ -57,8 +56,10 @@ export class QueueModule {
       ],
       controllers: [QueueController],
       providers: [
+        ExportService,
         QueueService,
         PunchRemindersProcessor,
+        PunchReminderScheduler,
         TelegramProcessor,
         ExportsProcessor,
       ],

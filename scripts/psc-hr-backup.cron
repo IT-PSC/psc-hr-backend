@@ -1,0 +1,3 @@
+# PSC HRM scheduled off-host backup. Install with: crontab -e
+# Point BACKUP_OFFHOST_DIR at another disk, mount, or synced folder.
+15 2 * * * BACKUP_OFFHOST_DIR=/mnt/psc-hr-offhost BACKUP_RETENTION_DAYS=14 /Users/m4/Documents/psc-project/PSC-HRM/psc-hr-backend/scripts/scheduled-backup.sh >> /tmp/psc-hr-backup.log 2>&1

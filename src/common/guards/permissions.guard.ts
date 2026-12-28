@@ -9,7 +9,8 @@ import {
   REQUIRE_PERMISSION_KEY,
   type RequirePermissionMeta,
 } from '../decorators/roles.decorator';
-import { can } from '../roles/can';
+import { can, getScope } from '../roles/can';
+import { scopeRank } from '../roles/matrix';
 import type { CurrentUser, JwtPayload } from '../roles/types';
 
 @Injectable()
@@ -41,6 +42,14 @@ export class PermissionsGuard implements CanActivate {
       throw new ForbiddenException(
         `Missing permission: ${meta.module}:${meta.action}`,
       );
+    }
+    if (meta.minScope) {
+      const scope = getScope(user, meta.module, meta.action);
+      if (!scope || scopeRank(scope) < scopeRank(meta.minScope)) {
+        throw new ForbiddenException(
+          `Requires ${meta.minScope} scope: ${meta.module}:${meta.action}`,
+        );
+      }
     }
     return true;
   }

@@ -1,6 +1,14 @@
 // NOTE: Backend must enforce all permissions again. Frontend checks are UX only, not security.
 
-import { ROLE_PERMISSIONS, scopeRank } from './matrix'
+import {
+  ROLE_PERMISSIONS,
+  restrictEmployeePermissions,
+  restrictFinanceManagerPermissions,
+  restrictHrPermissions,
+  restrictManagerPermissions,
+  restrictSystemAdminPermissions,
+  scopeRank,
+} from './matrix'
 import type {
   Action,
   CurrentUser,
@@ -30,7 +38,17 @@ export function getActiveRolePermissions(): Record<Role, Permission[]> {
   for (const role of Object.keys(ROLE_PERMISSIONS) as Role[]) {
     const saved = permissionsOverride[role]
     if (Array.isArray(saved) && saved.length > 0) {
-      out[role] = saved
+      let next = role === 'system_admin' ? restrictSystemAdminPermissions(saved)
+        : role === 'manager' ? restrictManagerPermissions(saved)
+        : role === 'hr' ? restrictHrPermissions(saved)
+        : role === 'finance_manager' ? restrictFinanceManagerPermissions(saved)
+        : restrictEmployeePermissions(saved)
+      next = next.filter(({ module, action }) => module !== 'audit_log' || action === 'view')
+      const savedModules = new Set(next.map((perm) => perm.module))
+      for (const def of ROLE_PERMISSIONS[role]) {
+        if (!savedModules.has(def.module)) next.push({ ...def })
+      }
+      out[role] = next.length > 0 ? next : ROLE_PERMISSIONS[role]
     }
   }
   return out
@@ -86,9 +104,15 @@ export function primaryRole(roles: Role[]): Role {
 export function collectPermissions(roles: Role[]): Permission[] {
   const matrix = getActiveRolePermissions()
   const out: Permission[] = []
+  const seen = new Set<Role>()
   for (const role of roles) {
+    if (seen.has(role)) continue
+    seen.add(role)
     const perms = matrix[role] ?? ROLE_PERMISSIONS[role] ?? []
     out.push(...perms)
+  }
+  if (!seen.has('employee')) {
+    out.push(...(matrix.employee ?? ROLE_PERMISSIONS.employee))
   }
   return out
 }
@@ -98,6 +122,12 @@ export function getScope(
   module: Module,
   action: Action,
 ): Scope | null {
+  // Append-only for everyone, readable by System Admin only
+  if (module === 'audit_log') {
+    return action === 'view' && user.roles.includes('system_admin')
+      ? 'company'
+      : null
+  }
   const perms = collectPermissions(user.roles).filter(
     (p) => p.module === module && p.action === action,
   )
@@ -147,7 +177,28 @@ export function can(
 ): boolean {
   const scope = getScope(user, module, action)
   if (!scope) return false
+  if (action === 'approve' && target?.employeeId && target.employeeId === user.employeeId) {
+    return false
+  }
   return targetInScope(user, scope, target)
+}
+
+/** Finance Manager without HR / System Admin: approvals are limited to finance types. */
+export function isFinanceApproverOnly(user: CurrentUser): boolean {
+  return (
+    user.roles.includes('finance_manager') &&
+    !user.roles.includes('hr') &&
+    !user.roles.includes('system_admin')
+  )
+}
+
+/** True only when the grant covers every row (master data, settings, final decisions). */
+export function hasCompanyScope(
+  user: CurrentUser,
+  module: Module,
+  action: Action,
+): boolean {
+  return getScope(user, module, action) === 'company'
 }
 
 function resolveEmployeeKey(item: {
@@ -179,19 +230,22 @@ export function filterByScope<
   )
 }
 
+/**
+ * Salary / net-pay visibility.
+ * - Own payslip: payslip:view on self
+ * - Company aggregates (no target): company-scope payslip or payroll view
+ * - Another employee: payslip:view with that target in scope
+ */
 export function canViewSalary(user: CurrentUser, targetEmployeeId?: string): boolean {
-  if (user.roles.includes('system_admin')) {
-    return can(
-      user,
-      'payslip',
-      'view',
-      targetEmployeeId ? { employeeId: targetEmployeeId } : undefined,
-    )
-  }
   if (targetEmployeeId && targetEmployeeId === user.employeeId) {
     return can(user, 'payslip', 'view', { employeeId: targetEmployeeId })
   }
-  return false
+  if (!targetEmployeeId) {
+    const payslipScope = getScope(user, 'payslip', 'view')
+    const payrollScope = getScope(user, 'payroll', 'view')
+    return payslipScope === 'company' || payrollScope === 'company'
+  }
+  return can(user, 'payslip', 'view', { employeeId: targetEmployeeId })
 }
 
 export function canViewConfidentialDocs(
@@ -207,9 +261,8 @@ export function canViewConfidentialDocs(
 }
 
 /**
- * Role checks for nav / legacy gates.
- * System Admin also satisfies elevated HR / Manager / Finance Manager checks.
- * Pure employee sessions do not inherit those privileges (View As demos).
+ * Identity check. Authorization must use can()/getScope().
+ * System Admin does not inherit HR, Manager, or Finance Manager.
  */
 export function hasRole(user: CurrentUser, role: string): boolean {
   const want =
@@ -217,14 +270,7 @@ export function hasRole(user: CurrentUser, role: string): boolean {
   if (want === 'employee') {
     return user.roles.includes('employee')
   }
-  if (user.roles.includes(want as Role)) return true
-  if (!user.roles.includes('system_admin')) return false
-  return (
-    want === 'system_admin' ||
-    want === 'hr' ||
-    want === 'manager' ||
-    want === 'finance_manager'
-  )
+  return user.roles.includes(want as Role)
 }
 
 export function hasAnyRole(user: CurrentUser, roles: string[]): boolean {
