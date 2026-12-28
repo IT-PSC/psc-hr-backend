@@ -62,7 +62,7 @@ export class TrainingController {
   }
 
   @Post('enrollments')
-  @RequirePermission('training', 'create')
+  @RequirePermission('training', 'view')
   @ApiOperation({ summary: 'Enroll employee in course' })
   enroll(@Body() dto: EnrollDto, @CurrentUser() user: JwtPayload) {
     return this.training.enroll(dto, user);

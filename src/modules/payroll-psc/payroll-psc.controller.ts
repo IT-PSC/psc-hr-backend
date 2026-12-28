@@ -44,7 +44,7 @@ export class PayrollPscController {
   }
 
   @Put('runs/:id/lines')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'create')
   @ApiOperation({ summary: 'Replace payroll lines (draft/returned only)' })
   replaceLines(
     @Param('id') id: string,
@@ -55,7 +55,7 @@ export class PayrollPscController {
   }
 
   @Post('runs/:id/submit')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'create')
   @ApiOperation({ summary: 'Submit draft → awaiting_md_approval' })
   submit(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.payroll.submit(id, user.employeeId ?? user.sub);

@@ -84,23 +84,17 @@ export class LeaveService {
     );
   }
 
-  async balances(payload: JwtPayload, employeeId?: string) {
-    const user = this.toCurrentUser(payload);
-    const targetId = employeeId ?? payload.employeeId;
-    if (!targetId) throw new BadRequestException('employeeId required');
-    if (
-      !can(user, 'leave', 'view', {
-        employeeId: targetId,
-      })
-    ) {
-      throw new ForbiddenException('Missing permission: leave:view');
-    }
-    const year = new Date().getFullYear();
-    const rows = await this.prisma.leaveBalance.findMany({
-      where: { employeeId: targetId, year },
-      include: { leaveType: true },
-    });
-    return rows.map((b) => ({
+  private mapBalance(b: {
+    employeeId: string;
+    leaveTypeId: string;
+    year: number;
+    used: Prisma.Decimal | number;
+    remaining: Prisma.Decimal | number;
+    total: Prisma.Decimal | number;
+    carryForward: Prisma.Decimal | number | null;
+    leaveType: { name: string };
+  }) {
+    return {
       employeeId: b.employeeId,
       leaveTypeId: b.leaveTypeId,
       year: b.year,
@@ -110,7 +104,49 @@ export class LeaveService {
       carryForward:
         b.carryForward != null ? Number(b.carryForward) : undefined,
       leaveTypeName: b.leaveType.name,
-    }));
+    };
+  }
+
+  async balances(payload: JwtPayload, employeeId?: string) {
+    const user = this.toCurrentUser(payload);
+    const scope = getScope(user, 'leave', 'view');
+    const year = new Date().getFullYear();
+
+    if (!employeeId && scope && scope !== 'own') {
+      const employees = await this.prisma.employee.findMany({
+        select: { id: true, departmentId: true, managerId: true },
+      });
+      const scopedIds = filterByScope(
+        user,
+        'leave',
+        'view',
+        employees.map((e) => ({
+          employeeId: e.id,
+          departmentId: e.departmentId ?? undefined,
+          managerId: e.managerId,
+        })),
+      ).map((e) => e.employeeId);
+      const rows = await this.prisma.leaveBalance.findMany({
+        where: { employeeId: { in: scopedIds }, year },
+        include: { leaveType: true },
+      });
+      return rows.map((b) => this.mapBalance(b));
+    }
+
+    const targetId = employeeId ?? payload.employeeId;
+    if (!targetId) throw new BadRequestException('employeeId required');
+    if (
+      !can(user, 'leave', 'view', {
+        employeeId: targetId,
+      })
+    ) {
+      throw new ForbiddenException('Missing permission: leave:view');
+    }
+    const rows = await this.prisma.leaveBalance.findMany({
+      where: { employeeId: targetId, year },
+      include: { leaveType: true },
+    });
+    return rows.map((b) => this.mapBalance(b));
   }
 
   async list(payload: JwtPayload, query: LeaveListQueryDto) {

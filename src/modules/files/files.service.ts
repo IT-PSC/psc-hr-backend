@@ -8,9 +8,11 @@ import { createReadStream, existsSync, mkdirSync } from 'fs';
 import { copyFile, unlink, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
+import { Readable } from 'stream';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { can, hasCompanyScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
+import { CloudinaryService } from './cloudinary.service';
 
 export type UploadedMulterFile = {
   originalname: string;
@@ -27,6 +29,7 @@ export class FilesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly cloudinary: CloudinaryService,
   ) {
     this.storageRoot =
       this.config.get<string>('FILE_STORAGE_DIR') ??
@@ -97,18 +100,17 @@ export class FilesService {
     const hrOnly = row.visibility === 'hr_only';
     const target = row.employeeId ? { employeeId: row.employeeId } : undefined;
 
-    // Own records stay visible to the linked employee, including HR-only files.
+    // HR-only files stay with document editors. Owners without documents:edit
+    // cannot list or download classified files on their own profile.
+    if (hrOnly) {
+      return can(user, 'documents', 'edit', target);
+    }
+
     if (
       isOwnerEmployee &&
       can(user, 'documents', 'view', { employeeId: row.employeeId ?? undefined })
     ) {
       return true;
-    }
-
-    // Company document view does not open another person's HR-only file.
-    // Confidential files require documents:edit, matching HR classification access.
-    if (hrOnly) {
-      return can(user, 'documents', 'edit', target);
     }
 
     if (hasCompanyScope(user, 'documents', 'view')) return true;
@@ -182,15 +184,29 @@ export class FilesService {
     }
 
     const storedName = `${randomUUID()}-${file.originalname.replace(/[^\w.\-]+/g, '_')}`;
-    const absPath = join(this.storageRoot, storedName);
+    const isImage = Boolean(file.mimetype?.startsWith('image/'));
+    let storagePath: string;
+    let sizeBytes = file.size;
 
-    if (file.buffer) {
-      await writeFile(absPath, file.buffer);
-    } else if (file.path) {
-      await copyFile(file.path, absPath);
-      await unlink(file.path).catch(() => undefined);
+    if (isImage && this.cloudinary.isEnabled() && file.buffer) {
+      this.cloudinary.assertImage(file);
+      const uploaded = await this.cloudinary.uploadImage(
+        file.buffer,
+        'psc-hr/documents',
+      );
+      storagePath = uploaded.secure_url;
+      sizeBytes = uploaded.bytes ?? file.size;
     } else {
-      throw new ForbiddenException('Empty upload');
+      const absPath = join(this.storageRoot, storedName);
+      if (file.buffer) {
+        await writeFile(absPath, file.buffer);
+      } else if (file.path) {
+        await copyFile(file.path, absPath);
+        await unlink(file.path).catch(() => undefined);
+      } else {
+        throw new ForbiddenException('Empty upload');
+      }
+      storagePath = absPath;
     }
 
     const row = await this.prisma.storedFile.create({
@@ -199,8 +215,8 @@ export class FilesService {
         originalName: file.originalname,
         storedName,
         mimeType: file.mimetype || 'application/octet-stream',
-        sizeBytes: file.size,
-        storagePath: absPath,
+        sizeBytes,
+        storagePath,
         docType: meta.docType ?? 'other',
         visibility: meta.visibility ?? 'hr_only',
         uploadedById: payload.sub,
@@ -208,6 +224,30 @@ export class FilesService {
       },
     });
     return this.map(row);
+  }
+
+  async uploadImage(payload: JwtPayload, file: UploadedMulterFile) {
+    const user = this.toCurrentUser(payload);
+    const allowed =
+      can(user, 'profile', 'edit') ||
+      can(user, 'employees', 'create') ||
+      can(user, 'employees', 'edit');
+    if (!allowed) {
+      throw new ForbiddenException('Missing permission to upload images');
+    }
+    this.cloudinary.assertImage(file);
+    const uploaded = await this.cloudinary.uploadImage(
+      file.buffer as Buffer,
+      'psc-hr/avatars',
+    );
+    return {
+      url: uploaded.secure_url,
+      publicId: uploaded.public_id,
+      width: uploaded.width,
+      height: uploaded.height,
+      bytes: uploaded.bytes,
+      uploadedBy: payload.sub,
+    };
   }
 
   /** Write a generated buffer (exports worker). */
@@ -248,9 +288,6 @@ export class FilesService {
     if (!this.canViewRow(user, payload, row)) {
       throw new ForbiddenException('Cannot download this file');
     }
-    if (!existsSync(row.storagePath)) {
-      throw new NotFoundException('File bytes missing on disk');
-    }
     if (row.docType === 'export') {
       await this.prisma.auditLog.create({
         data: {
@@ -261,6 +298,23 @@ export class FilesService {
           detail: row.originalName,
         },
       });
+    }
+
+    if (/^https?:\/\//i.test(row.storagePath)) {
+      const remote = await fetch(row.storagePath);
+      if (!remote.ok) {
+        throw new NotFoundException('File bytes missing from remote storage');
+      }
+      const buffer = Buffer.from(await remote.arrayBuffer());
+      return {
+        stream: Readable.from(buffer),
+        mimeType: row.mimeType,
+        fileName: row.originalName,
+      };
+    }
+
+    if (!existsSync(row.storagePath)) {
+      throw new NotFoundException('File bytes missing on disk');
     }
     return {
       stream: createReadStream(row.storagePath),
@@ -291,6 +345,9 @@ export class FilesService {
       where: { id },
       data: { deletedAt: new Date() },
     });
+    if (/^https?:\/\//i.test(row.storagePath)) {
+      await this.cloudinary.destroyByUrl(row.storagePath).catch(() => undefined);
+    }
     return { id, deleted: true };
   }
 }

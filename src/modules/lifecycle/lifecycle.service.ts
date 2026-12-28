@@ -254,7 +254,7 @@ export class LifecycleService {
     const rows = await this.prisma.offboardingCase.findMany({
       orderBy: { createdAt: 'desc' },
       take: 200,
-      include: { _count: { select: { tasks: true } } },
+      include: { tasks: { orderBy: { createdAt: 'asc' } } },
     });
     return {
       items: filterByScope(
@@ -262,8 +262,19 @@ export class LifecycleService {
         'offboarding',
         'view',
         rows.map((r) => ({
-          ...this.mapOffboardingCase(r),
-          taskCount: r._count.tasks,
+          ...this.mapOffboardingCase(
+            r,
+            r.tasks.map((t) => ({
+              id: t.id,
+              caseId: t.caseId,
+              label: t.label,
+              ownerRole: t.ownerRole,
+              kind: t.kind ?? undefined,
+              done: t.done,
+              completedAt: t.completedAt?.toISOString(),
+            })),
+          ),
+          taskCount: r.tasks.length,
         })),
       ),
     };

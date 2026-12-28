@@ -30,14 +30,14 @@ export class PayslipsController {
   }
 
   @Put()
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'create')
   @ApiOperation({ summary: 'Upsert payslip line' })
   upsert(@Body() dto: UpsertPayslipDto, @CurrentUser() user: JwtPayload) {
     return this.payslips.upsert(dto, user);
   }
 
   @Post('publish/:month')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'create')
   @ApiOperation({ summary: 'Publish all payslips for month' })
   publish(@Param('month') month: string, @CurrentUser() user: JwtPayload) {
     return this.payslips.publishMonth(month, user);

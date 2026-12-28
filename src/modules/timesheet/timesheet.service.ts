@@ -251,6 +251,12 @@ export class TimesheetService {
       throw new ForbiddenException('Missing permission: timesheet:edit');
     }
     this.monthRange(month);
+    const companyApproval = await this.prisma.timesheetApproval.findUnique({
+      where: { month_scopeKey: { month, scopeKey: COMPANY } },
+    });
+    if (companyApproval?.status !== 'approved') {
+      throw new ConflictException('Approve the company timesheet before locking the month');
+    }
     return this.prisma.timesheetLock.upsert({
       where: { month },
       create: { month, lockedBy: payload.employeeId ?? payload.sub },

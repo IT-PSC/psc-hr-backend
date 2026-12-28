@@ -99,8 +99,8 @@ export class PayslipsService {
 
   async upsert(dto: UpsertPayslipDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'payroll', 'edit') && !can(user, 'payroll', 'create')) {
-      throw new ForbiddenException('Missing permission: payroll:edit');
+    if (!can(user, 'payroll', 'create')) {
+      throw new ForbiddenException('Missing permission: payroll:create');
     }
     const existing = await this.prisma.payslip.findUnique({
       where: {
@@ -158,7 +158,7 @@ export class PayslipsService {
 
   async publishMonth(month: string, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'payroll', 'edit') && !can(user, 'payroll', 'approve')) {
+    if (!can(user, 'payroll', 'create')) {
       throw new ForbiddenException('Missing permission to publish payslips');
     }
     if (await this.prisma.payrollBatch.findUnique({ where: { month } })) {

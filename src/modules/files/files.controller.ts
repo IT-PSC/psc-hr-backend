@@ -43,6 +43,32 @@ export class FilesController {
     return this.files.list(user, query.employeeId);
   }
 
+  @Post('images')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOperation({ summary: 'Upload an image to Cloudinary' })
+  uploadImage(
+    @CurrentUser() user: JwtPayload,
+    @UploadedFile() file: UploadedMulterFile,
+  ) {
+    if (!file) throw new BadRequestException('file is required');
+    return this.files.uploadImage(user, file);
+  }
+
   @Post('upload')
   @RequirePermission('documents', 'view')
   @UseInterceptors(

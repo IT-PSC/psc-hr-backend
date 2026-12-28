@@ -67,7 +67,10 @@ export class LeaveController {
 
   @Get('balances')
   @RequirePermission('leave', 'view')
-  @ApiOperation({ summary: 'Leave balances for employee (default: self)' })
+  @ApiOperation({
+    summary:
+      'Leave balances for one employee, or scoped company/team balances when employeeId is omitted',
+  })
   balances(
     @CurrentUser() user: JwtPayload,
     @Query('employeeId') employeeId?: string,

@@ -20,6 +20,7 @@ const employee = as('employee');
 
 const peer = {
   id: 'emp-report',
+  email: 'report@psc.local',
   phone: '012',
   idNumber: 'ID-1',
   nssfNumber: 'NSSF-1',
@@ -28,6 +29,7 @@ const peer = {
   deductions: 10,
   bankAccount: 'ACC-1',
   bankName: 'ABA',
+  relatedUser: { id: 'user-report', email: 'report@psc.local', active: true, roles: ['employee'] },
 };
 
 describe('authorization hardening field policy', () => {
@@ -39,6 +41,8 @@ describe('authorization hardening field policy', () => {
     expect(presented.bankAccount).toBeNull();
     expect(presented.idNumber).toBe('');
     expect(presented.phone).toBe('');
+    expect(presented.email).toBe('');
+    expect(presented.relatedUser).toBeNull();
   });
 
   it('lets finance see payroll compensation without HR identity fields', () => {
@@ -53,6 +57,7 @@ describe('authorization hardening field policy', () => {
   it('lets HR edit private employee fields and keeps employee self access', () => {
     expect(canViewEmployeePrivateData(hr, 'emp-report')).toBe(true);
     expect(presentEmployeeRecord(hr, peer, 'emp-report').idNumber).toBe('ID-1');
+    expect(presentEmployeeRecord(hr, peer, 'emp-report').relatedUser).toEqual(peer.relatedUser);
     expect(
       presentEmployeeRecord(employee, { ...peer, id: 'emp-me' }, 'emp-me').bankAccount,
     ).toBe('ACC-1');

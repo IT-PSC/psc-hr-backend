@@ -1,11 +1,12 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope, getScope } from '../../common/roles/can';
+import { can, filterByScope, getScope, hasCompanyScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   CreateCourseDto,
@@ -98,7 +99,10 @@ export class TrainingService {
 
   async createCourse(dto: CreateCourseDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'training', 'create') && !can(user, 'training', 'edit')) {
+    if (
+      !hasCompanyScope(user, 'training', 'create') &&
+      !hasCompanyScope(user, 'training', 'edit')
+    ) {
       throw new ForbiddenException('Missing permission: training:create');
     }
     const row = await this.prisma.course.create({
@@ -170,28 +174,39 @@ export class TrainingService {
 
   async enroll(dto: EnrollDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (
-      !can(user, 'training', 'create', { employeeId: dto.employeeId }) &&
-      !can(user, 'training', 'edit', { employeeId: dto.employeeId }) &&
-      dto.employeeId !== payload.employeeId
-    ) {
+    const selfEnroll =
+      dto.employeeId === payload.employeeId && can(user, 'training', 'view');
+    const canAssign =
+      hasCompanyScope(user, 'training', 'create') ||
+      can(user, 'training', 'edit', { employeeId: dto.employeeId });
+    if (!selfEnroll && !canAssign) {
       throw new ForbiddenException('Missing permission: training:create');
     }
     const course = await this.prisma.course.findUnique({
       where: { id: dto.courseId },
     });
     if (!course) throw new NotFoundException('Course not found');
-    const row = await this.prisma.courseEnrollment.create({
-      data: {
-        courseId: dto.courseId,
-        employeeId: dto.employeeId,
-        mandatory: dto.mandatory ?? course.mandatory,
-        dueDate: dto.dueDate,
-        assignedBy: payload.employeeId ?? payload.sub,
-        status: 'enrolled',
-      },
-    });
-    return this.mapEnrollment(row);
+    try {
+      const row = await this.prisma.courseEnrollment.create({
+        data: {
+          courseId: dto.courseId,
+          employeeId: dto.employeeId,
+          mandatory: dto.mandatory ?? course.mandatory,
+          dueDate: dto.dueDate,
+          assignedBy: payload.employeeId ?? payload.sub,
+          status: 'enrolled',
+        },
+      });
+      return this.mapEnrollment(row);
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        throw new ConflictException('Employee is already enrolled in this course');
+      }
+      throw err;
+    }
   }
 
   async updateEnrollment(

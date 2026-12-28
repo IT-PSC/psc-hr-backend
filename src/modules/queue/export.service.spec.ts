@@ -25,6 +25,7 @@ describe('secure export helpers', () => {
       manager,
       {
         id: 'emp-10',
+        email: 'chenda@psc.local',
         phone: '012',
         idNumber: 'ID-1',
         baseSalary: 800,
@@ -32,6 +33,7 @@ describe('secure export helpers', () => {
       },
       'emp-10',
     );
+    expect(presented.email).toBe('');
     expect(presented.phone).toBe('');
     expect(presented.idNumber).toBe('');
     expect(presented.baseSalary).toBeNull();

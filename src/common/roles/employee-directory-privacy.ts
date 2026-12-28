@@ -21,6 +21,7 @@ export function toDirectoryEmployeeRecord<T extends Record<string, unknown>>(
 ): T {
   return {
     ...emp,
+    email: '',
     phone: '',
     gender: 'other',
     dateOfBirth: null,
@@ -35,6 +36,7 @@ export function toDirectoryEmployeeRecord<T extends Record<string, unknown>>(
     bankName: null,
     nssfNumber: null,
     lastWorkingDay: null,
+    relatedUser: null,
   };
 }
 
@@ -64,6 +66,7 @@ const SENSITIVE_PROFILE_FIELDS = new Set([
   'idNumber',
   'nssfNumber',
   'address',
+  'email',
   'phone',
   'gender',
   'nationality',

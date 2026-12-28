@@ -148,7 +148,10 @@ export class OnboardingService {
     const rows = await this.prisma.onboardingCase.findMany({
       orderBy: { createdAt: 'desc' },
       take: 200,
-      include: { _count: { select: { tasks: true } } },
+      include: {
+        tasks: { orderBy: { createdAt: 'asc' } },
+        _count: { select: { tasks: true } },
+      },
     });
     return {
       items: filterByScope(
@@ -156,7 +159,22 @@ export class OnboardingService {
         'onboarding',
         'view',
         rows.map((r) => ({
-          ...this.mapCase(r),
+          ...this.mapCase(
+            r,
+            r.tasks.map((t) => ({
+              id: t.id,
+              caseId: t.caseId,
+              title: t.title,
+              category: t.category,
+              assigneeId: t.assigneeId,
+              dueDate: t.dueDate,
+              priority: t.priority,
+              status: t.status,
+              required: t.required,
+              weight: t.weight,
+              completedAt: t.completedAt?.toISOString(),
+            })),
+          ),
           taskCount: r._count.tasks,
         })),
       ),
