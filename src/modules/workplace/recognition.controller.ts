@@ -19,6 +19,13 @@ export class RecognitionController {
     return this.workplace.listKudos(user);
   }
 
+  @Get('recipients')
+  @RequirePermission('recognition', 'create')
+  @ApiOperation({ summary: 'List eligible kudos recipients' })
+  recipients(@CurrentUser() user: JwtPayload) {
+    return this.workplace.listKudosRecipients(user);
+  }
+
   @Post()
   @RequirePermission('recognition', 'create')
   @ApiOperation({ summary: 'Give kudos' })

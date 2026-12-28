@@ -60,6 +60,7 @@ const employeePerms: Permission[] = [
   p('attendance', 'view', 'own'),
   p('attendance', 'create', 'own'),
   p('timesheet', 'view', 'own'),
+  p('timesheet', 'create', 'own'),
   p('overtime', 'view', 'own'),
   p('overtime', 'create', 'own'),
   p('leave', 'view', 'own'),

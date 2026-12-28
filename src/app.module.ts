@@ -34,6 +34,7 @@ import { OrgModule } from './modules/org/org.module';
 import { OvertimeModule } from './modules/overtime/overtime.module';
 import { PayrollPscModule } from './modules/payroll-psc/payroll-psc.module';
 import { PayrollConfigModule } from './modules/payroll-config/payroll-config.module';
+import { PayrollBatchesModule } from './modules/payroll-batches/payroll-batches.module';
 import { PayslipsModule } from './modules/payslips/payslips.module';
 import { PerformanceModule } from './modules/performance/performance.module';
 import { PoliciesModule } from './modules/policies/policies.module';
@@ -68,6 +69,7 @@ import { WorkplaceModule } from './modules/workplace/workplace.module';
     RosterModule,
     CalendarModule,
     PayslipsModule,
+    PayrollBatchesModule,
     AnnouncementsModule,
     PoliciesModule,
     ContractsModule,

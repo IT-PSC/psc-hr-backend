@@ -53,10 +53,14 @@ export class CalendarService {
         take: 500,
       }),
       this.prisma.rosterEntry.findMany({
-        where: { ...employeeScope, date: { gte: fromDate, lte: toDate } },
+        where: {
+          ...employeeScope,
+          ...((scope === 'own' || scope === 'team') ? { period: { status: 'published' } } : {}),
+          date: { gte: fromDate, lte: toDate },
+        },
         take: 2000,
       }),
-      scope === 'own' ? Promise.resolve([]) : this.prisma.leaveBlackout.findMany({
+      (scope === 'own' || scope === 'team') ? Promise.resolve([]) : this.prisma.leaveBlackout.findMany({
         where: {
           startDate: { lte: toDate },
           endDate: { gte: fromDate },

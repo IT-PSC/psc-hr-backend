@@ -7,5 +7,6 @@ import { TimeService } from './time.service';
   imports: [forwardRef(() => ApprovalsModule)],
   controllers: [TimeController],
   providers: [TimeService],
+  exports: [TimeService],
 })
 export class TimeModule {}

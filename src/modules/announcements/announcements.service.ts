@@ -57,7 +57,10 @@ export class AnnouncementsService {
     if (!can(user, 'announcements', 'view')) return { items: [] };
     const canManage = can(user, 'announcements', 'edit') || can(user, 'announcements', 'create');
     const rows = await this.prisma.announcement.findMany({
-      where: canManage ? undefined : { published: true },
+      where: canManage ? undefined : {
+        published: true,
+        target: { in: user.departmentId ? ['all', user.departmentId] : ['all'] },
+      },
       orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }],
       take: 100,
     });

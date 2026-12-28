@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
 import type { JwtPayload } from '../../common/roles/types';
-import { HrMonthlyQueryDto, HrTrendsQueryDto } from './dto/reports.dto';
+import { HrMonthlyQueryDto, HrTrendsQueryDto, TeamActivityQueryDto } from './dto/reports.dto';
 import { ReportsService } from './reports.service';
 
 @ApiTags('Reports & Compliance')
@@ -17,6 +17,13 @@ export class ReportsController {
   @ApiOperation({ summary: 'Headcount, leave, attendance, and contract summary' })
   hrSummary(@CurrentUser() user: JwtPayload) {
     return this.reports.hrSummary(user);
+  }
+
+  @Get('team-activity')
+  @RequirePermission('reports', 'view')
+  @ApiOperation({ summary: 'Scoped attendance, leave, and overtime totals for a date range' })
+  teamActivity(@Query() query: TeamActivityQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.reports.teamActivity(query, user);
   }
 
   @Get('hr-monthly')

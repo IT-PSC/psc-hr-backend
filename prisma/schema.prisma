@@ -80,6 +80,8 @@ model Employee {
   /// Profile fields aligned with SPA Employee type (optional until filled)
   gender       String?
   dateOfBirth  DateTime?
+  showBirthdayToColleagues Boolean @default(true)
+  surveyParticipations PulseSurveyParticipation[]
   nationality  String?
   idNumber     String?
   address      String?
@@ -611,16 +613,17 @@ model TimesheetLock {
   lockedAt DateTime @default(now())
 }
 
-/// Timesheet approval record (team/month scope)
+/// Timesheet approval record (employee or company/month scope)
 model TimesheetApproval {
   id          String    @id @default(cuid())
   month       String
   scopeKey    String    @default("company")
-  status      String    @default("pending") // pending | approved | rejected
+  status      String    @default("pending") // pending | approved | rejected | returned
   requestedBy String?
   decidedBy   String?
   decidedAt   DateTime?
   approvalId  String?   @unique
+  snapshot    Json?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -692,12 +695,23 @@ model LeaveBlackout {
 }
 
 /// Classic employee payslip (SPA Payslip)
+/// Monthly draft prepared from approved timesheet snapshots.
+model PayrollBatch {
+  id        String    @id @default(cuid())
+  month     String    @unique
+  status    String    @default("draft")
+  createdBy String
+  createdAt DateTime  @default(now())
+  payslips  Payslip[]
+}
+
 model Payslip {
   id              String   @id @default(cuid())
   employeeId      String
   employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   month           String
   baseSalary      Decimal  @default(0) @db.Decimal(14, 2)
+  seniority       Decimal? @db.Decimal(14, 2)
   allowances      Decimal  @default(0) @db.Decimal(14, 2)
   overtime        Decimal  @default(0) @db.Decimal(14, 2)
   deductions      Decimal  @default(0) @db.Decimal(14, 2)
@@ -711,10 +725,14 @@ model Payslip {
   nssfEmployer    Decimal? @db.Decimal(14, 2)
   published       Boolean  @default(false)
   runId           String?
+  payrollBatchId  String?
+  payrollBatch    PayrollBatch? @relation(fields: [payrollBatchId], references: [id], onDelete: Restrict)
+  calculationSnapshot Json?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   @@unique([employeeId, month])
+  @@index([payrollBatchId])
   @@index([month])
   @@index([status])
 }
@@ -1260,9 +1278,20 @@ model PulseSurvey {
   closeDate  String?
   active     Boolean               @default(true)
   responses  PulseSurveyResponse[]
+  participations PulseSurveyParticipation[]
   createdBy  String
   createdAt  DateTime              @default(now())
   updatedAt  DateTime              @updatedAt
+}
+
+model PulseSurveyParticipation {
+  surveyId   String
+  employeeId String
+  survey     PulseSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([surveyId, employeeId])
+  @@index([employeeId])
 }
 
 model PulseSurveyResponse {

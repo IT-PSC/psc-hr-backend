@@ -19,6 +19,12 @@ export class OvertimeController {
     return this.overtime.list(user, query);
   }
 
+  @Get(':id')
+  @RequirePermission('overtime', 'view')
+  getOne(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.overtime.getOne(id, user);
+  }
+
   @Post()
   @RequirePermission('overtime', 'create')
   @ApiOperation({ summary: 'Create overtime request + pending approval' })

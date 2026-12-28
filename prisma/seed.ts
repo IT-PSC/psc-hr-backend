@@ -81,6 +81,7 @@ async function main() {
   await prisma.policyDocument.deleteMany();
   await prisma.announcement.deleteMany();
   await prisma.payslip.deleteMany();
+  await prisma.payrollBatch.deleteMany();
   await prisma.leaveBlackout.deleteMany();
   await prisma.publicHoliday.deleteMany();
   await prisma.rosterEntry.deleteMany();

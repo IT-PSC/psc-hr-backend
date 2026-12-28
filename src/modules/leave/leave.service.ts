@@ -118,7 +118,12 @@ export class LeaveService {
     if (!can(user, 'leave', 'view')) return { items: [] };
 
     const where: Prisma.LeaveRequestWhereInput = {};
-    if (query.employeeId) where.employeeId = query.employeeId;
+    if (getScope(user, 'leave', 'view') === 'own') {
+      if (query.employeeId && query.employeeId !== user.employeeId) return { items: [] };
+      where.employeeId = user.employeeId;
+    } else if (query.employeeId) {
+      where.employeeId = query.employeeId;
+    }
     if (query.status) where.status = query.status;
 
     const rows = await this.prisma.leaveRequest.findMany({
@@ -161,6 +166,67 @@ export class LeaveService {
     return this.mapRequest(row);
   }
 
+  private async validateDates(dto: CreateLeaveRequestDto | UpdateLeaveRequestDto) {
+    const start = new Date(dto.startDate);
+    const end = new Date(dto.endDate);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(dto.startDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(dto.endDate) ||
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      start.toISOString().slice(0, 10) !== dto.startDate ||
+      end.toISOString().slice(0, 10) !== dto.endDate ||
+      end < start
+    ) {
+      throw new BadRequestException('Invalid leave date range');
+    }
+    if (dto.halfDay && (dto.startDate !== dto.endDate || dto.days !== 0.5)) {
+      throw new BadRequestException('Half-day leave must cover one date and 0.5 days');
+    }
+    const dayMs = 86_400_000;
+    const rangeDays = (end.getTime() - start.getTime()) / dayMs + 1;
+    const isWeekday = (day: number) => day > 0 && day < 6;
+    let workingDays = Math.floor(rangeDays / 7) * 5;
+    for (let offset = 0; offset < rangeDays % 7; offset++) {
+      if (isWeekday((start.getUTCDay() + offset) % 7)) workingDays++;
+    }
+    const holidays = await this.prisma.publicHoliday.findMany({
+      where: { date: { gte: dto.startDate, lte: dto.endDate } },
+      select: { date: true },
+    });
+    workingDays -= holidays.filter(({ date }) =>
+      isWeekday(new Date(date).getUTCDay()),
+    ).length;
+    const expectedDays = dto.halfDay && workingDays === 1 ? 0.5 : workingDays;
+    if (expectedDays <= 0 || dto.days !== expectedDays) {
+      throw new BadRequestException('Leave duration must match the working days in the date range');
+    }
+  }
+
+  private async assertNoOverlap(
+    tx: Prisma.TransactionClient,
+    employeeId: string,
+    dto: CreateLeaveRequestDto | UpdateLeaveRequestDto,
+    excludeId?: string,
+  ) {
+    // Serialize overlapping submissions for the same employee before checking dates.
+    const employees = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Employee" WHERE id = ${employeeId} FOR NO KEY UPDATE
+    `;
+    if (!employees.length) throw new NotFoundException('Employee not found');
+    const overlap = await tx.leaveRequest.findFirst({
+      where: {
+        employeeId,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        status: { in: ['pending', 'pending_manager', 'pending_super_admin', 'approved'] },
+        startDate: { lte: new Date(dto.endDate) },
+        endDate: { gte: new Date(dto.startDate) },
+      },
+      select: { id: true },
+    });
+    if (overlap) throw new ConflictException('Leave request overlaps an existing request');
+  }
+
   async create(dto: CreateLeaveRequestDto, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     const targetEmployeeId = dto.employeeId ?? payload.employeeId;
@@ -174,32 +240,25 @@ export class LeaveService {
     ) {
       throw new ForbiddenException('Missing permission: leave:create');
     }
-    if (new Date(dto.endDate) < new Date(dto.startDate)) {
-      throw new BadRequestException('endDate must be on/after startDate');
-    }
+    await this.validateDates(dto);
 
     const leaveType = await this.prisma.leaveType.findUnique({
       where: { id: dto.leaveTypeId },
     });
     if (!leaveType) throw new NotFoundException('Leave type not found');
 
-    const year = new Date(dto.startDate).getFullYear();
-    const balance = await this.ensureBalance(
-      targetEmployeeId,
-      dto.leaveTypeId,
-      year,
-      Number(leaveType.daysPerYear),
-    );
-    if (Number(balance.remaining) < dto.days) {
-      throw new BadRequestException('Insufficient leave balance');
-    }
-
-    const emp = await this.prisma.employee.findUnique({
-      where: { id: targetEmployeeId },
-    });
-    if (!emp) throw new NotFoundException('Employee not found');
-
     return this.prisma.$transaction(async (tx) => {
+      await this.assertNoOverlap(tx, targetEmployeeId, dto);
+      const balance = await this.ensureBalance(
+        tx,
+        targetEmployeeId,
+        dto.leaveTypeId,
+        new Date(dto.startDate).getUTCFullYear(),
+        Number(leaveType.daysPerYear),
+      );
+      if (Number(balance.remaining) < dto.days) {
+        throw new BadRequestException('Insufficient leave balance');
+      }
       const request = await tx.leaveRequest.create({
         data: {
           employeeId: targetEmployeeId,
@@ -252,28 +311,26 @@ export class LeaveService {
     if (row.status !== 'pending') {
       throw new BadRequestException('Only pending requests can be edited');
     }
-    if (new Date(dto.endDate) < new Date(dto.startDate)) {
-      throw new BadRequestException('endDate must be on/after startDate');
-    }
+    await this.validateDates(dto);
     const leaveType = await this.prisma.leaveType.findUnique({
       where: { id: dto.leaveTypeId },
     });
     if (!leaveType) throw new NotFoundException('Leave type not found');
 
-    const year = new Date(dto.startDate).getFullYear();
-    const balance = await this.ensureBalance(
-      row.employeeId,
-      dto.leaveTypeId,
-      year,
-      Number(leaveType.daysPerYear),
-    );
-    if (Number(balance.remaining) < dto.days) {
-      throw new BadRequestException('Insufficient leave balance');
-    }
-
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.assertNoOverlap(tx, row.employeeId, dto, id);
+      const balance = await this.ensureBalance(
+        tx,
+        row.employeeId,
+        dto.leaveTypeId,
+        new Date(dto.startDate).getUTCFullYear(),
+        Number(leaveType.daysPerYear),
+      );
+      if (Number(balance.remaining) < dto.days) {
+        throw new BadRequestException('Insufficient leave balance');
+      }
       const leave = await tx.leaveRequest.update({
-        where: { id },
+        where: { id, status: 'pending' },
         data: {
           leaveTypeId: dto.leaveTypeId,
           startDate: new Date(dto.startDate),
@@ -333,7 +390,7 @@ export class LeaveService {
     }
     const updated = await this.prisma.$transaction(async (tx) => {
       const leave = await tx.leaveRequest.update({
-        where: { id },
+        where: { id, status: 'pending' },
         data: { status: 'cancelled' },
         include: { leaveType: true },
       });
@@ -355,61 +412,42 @@ export class LeaveService {
 
   /** Called from ApprovalsService after approve/reject */
   async applyApprovalDecision(
+    tx: Prisma.TransactionClient,
     leaveRequestId: string,
-    decision: 'approved' | 'rejected',
+    decision: 'approved' | 'rejected' | 'returned',
     actorId: string,
     note?: string,
   ) {
-    const row = await this.prisma.leaveRequest.findUnique({
-      where: { id: leaveRequestId },
+    const updated = await tx.leaveRequest.updateMany({
+      where: { id: leaveRequestId, status: 'pending' },
+      data: {
+        status: decision === 'returned' ? 'cancelled' : decision,
+        approverId: actorId,
+        rejectComment: decision === 'approved' ? undefined : note,
+      },
     });
-    if (!row) throw new NotFoundException('Leave request not found');
-    if (row.status !== 'pending') {
-      throw new BadRequestException(`Leave already ${row.status}`);
+    if (updated.count !== 1) {
+      throw new BadRequestException('Only pending leave requests can be decided');
     }
 
-    if (decision === 'rejected') {
-      return this.prisma.leaveRequest.update({
-        where: { id: leaveRequestId },
-        data: {
-          status: 'rejected',
-          approverId: actorId,
-          rejectComment: note,
-        },
-        include: { leaveType: true },
-      });
-    }
-
-    const year = row.startDate.getFullYear();
-    return this.prisma.$transaction(async (tx) => {
-      const balance = await tx.leaveBalance.findUnique({
+    if (decision === 'approved') {
+      const row = await tx.leaveRequest.findUniqueOrThrow({ where: { id: leaveRequestId } });
+      const balance = await tx.leaveBalance.updateMany({
         where: {
-          employeeId_leaveTypeId_year: {
-            employeeId: row.employeeId,
-            leaveTypeId: row.leaveTypeId,
-            year,
-          },
+          employeeId: row.employeeId,
+          leaveTypeId: row.leaveTypeId,
+          year: row.startDate.getUTCFullYear(),
+          remaining: { gte: row.days },
+        },
+        data: {
+          used: { increment: row.days },
+          remaining: { decrement: row.days },
         },
       });
-      if (!balance || Number(balance.remaining) < Number(row.days)) {
+      if (balance.count !== 1) {
         throw new BadRequestException('Insufficient leave balance at approval');
       }
-      await tx.leaveBalance.update({
-        where: { id: balance.id },
-        data: {
-          used: Number(balance.used) + Number(row.days),
-          remaining: Number(balance.remaining) - Number(row.days),
-        },
-      });
-      return tx.leaveRequest.update({
-        where: { id: leaveRequestId },
-        data: {
-          status: 'approved',
-          approverId: actorId,
-        },
-        include: { leaveType: true },
-      });
-    });
+    }
   }
 
   private assertLeaveCatalog(user: CurrentUser, action: 'create' | 'edit') {
@@ -511,12 +549,13 @@ export class LeaveService {
   }
 
   private async ensureBalance(
+    tx: Prisma.TransactionClient,
     employeeId: string,
     leaveTypeId: string,
     year: number,
     total: number,
   ) {
-    return this.prisma.leaveBalance.upsert({
+    return tx.leaveBalance.upsert({
       where: {
         employeeId_leaveTypeId_year: { employeeId, leaveTypeId, year },
       },

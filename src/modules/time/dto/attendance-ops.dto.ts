@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class CreateAttendanceCorrectionDto {
   @ApiPropertyOptional({ description: 'Defaults to the signed-in employee' })
@@ -20,6 +20,11 @@ export class CreateAttendanceCorrectionDto {
   @IsString()
   @MinLength(1)
   correctCheckOut!: string;
+
+  @ApiPropertyOptional({ description: 'Check-out occurred the following day in Phnom Penh' })
+  @IsOptional()
+  @IsBoolean()
+  checkOutNextDay?: boolean;
 
   @ApiProperty()
   @IsString()
@@ -42,6 +47,11 @@ export class UpdateAttendanceCorrectionDto {
   @IsString()
   @MinLength(1)
   correctCheckOut!: string;
+
+  @ApiPropertyOptional({ description: 'Check-out occurred the following day in Phnom Penh' })
+  @IsOptional()
+  @IsBoolean()
+  checkOutNextDay?: boolean;
 
   @ApiProperty()
   @IsString()

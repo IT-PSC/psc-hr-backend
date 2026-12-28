@@ -29,6 +29,15 @@ const employeeInclude = {
 export class EmployeesService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async updateBirthdayPrivacy(employeeId: string | null, showBirthdayToColleagues: boolean) {
+    if (!employeeId) throw new ForbiddenException('An employee profile is required');
+    return this.prisma.employee.update({
+      where: { id: employeeId },
+      data: { showBirthdayToColleagues },
+      select: { showBirthdayToColleagues: true },
+    });
+  }
+
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
       employeeId: payload.employeeId ?? '',
@@ -72,6 +81,7 @@ export class EmployeesService {
       baseSalary: e.baseSalary != null ? Number(e.baseSalary) : null,
       allowances: e.allowances != null ? Number(e.allowances) : null,
       deductions: e.deductions != null ? Number(e.deductions) : null,
+      showBirthdayToColleagues: e.showBirthdayToColleagues,
       dateOfBirth: e.dateOfBirth?.toISOString().slice(0, 10) ?? null,
       startDate: e.startDate?.toISOString().slice(0, 10) ?? null,
       lastWorkingDay: e.lastWorkingDay?.toISOString().slice(0, 10) ?? null,

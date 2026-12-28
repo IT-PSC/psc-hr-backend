@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, filterByScope, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   CreateCourseDto,
@@ -143,10 +143,16 @@ export class TrainingService {
 
   async listEnrollments(payload: JwtPayload, query: EnrollmentListQueryDto) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'training', 'view')) return { items: [] };
+    const scope = getScope(user, 'training', 'view');
+    if (!scope) return { items: [] };
+    const employeeIds = scope === 'team' ? [user.employeeId, ...(user.teamIds ?? [])] : [user.employeeId];
+    if ((scope === 'team' || scope === 'own') && query.employeeId && !employeeIds.includes(query.employeeId)) {
+      return { items: [] };
+    }
     const where: Prisma.CourseEnrollmentWhereInput = {};
     if (query.courseId) where.courseId = query.courseId;
     if (query.employeeId) where.employeeId = query.employeeId;
+    else if (scope === 'own' || scope === 'team') where.employeeId = { in: employeeIds };
     const rows = await this.prisma.courseEnrollment.findMany({
       where,
       orderBy: { createdAt: 'desc' },

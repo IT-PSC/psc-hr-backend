@@ -31,6 +31,7 @@ export class PayslipsService {
     employeeId: string;
     month: string;
     baseSalary: Prisma.Decimal;
+    seniority: Prisma.Decimal | null;
     allowances: Prisma.Decimal;
     overtime: Prisma.Decimal;
     deductions: Prisma.Decimal;
@@ -50,6 +51,7 @@ export class PayslipsService {
       employeeId: row.employeeId,
       month: row.month,
       baseSalary: Number(row.baseSalary),
+      seniority: row.seniority == null ? undefined : Number(row.seniority),
       allowances: Number(row.allowances),
       overtime: Number(row.overtime),
       deductions: Number(row.deductions),
@@ -105,6 +107,9 @@ export class PayslipsService {
         employeeId_month: { employeeId: dto.employeeId, month: dto.month },
       },
     });
+    if (existing?.payrollBatchId) {
+      throw new ForbiddenException('Prepared payroll lines are managed by their batch');
+    }
     if (
       existing &&
       (existing.published ||
@@ -121,6 +126,7 @@ export class PayslipsService {
       dto.netPay ?? base + allowances + overtime - deductions;
     const row = await this.prisma.payslip.upsert({
       where: {
+        payrollBatchId: null,
         employeeId_month: { employeeId: dto.employeeId, month: dto.month },
       },
       create: {
@@ -155,8 +161,11 @@ export class PayslipsService {
     if (!can(user, 'payroll', 'edit') && !can(user, 'payroll', 'approve')) {
       throw new ForbiddenException('Missing permission to publish payslips');
     }
+    if (await this.prisma.payrollBatch.findUnique({ where: { month } })) {
+      throw new ForbiddenException('Prepared payroll must be approved before publication');
+    }
     const result = await this.prisma.payslip.updateMany({
-      where: { month },
+      where: { month, payrollBatchId: null },
       data: { published: true, status: 'published' },
     });
     return { month, updated: result.count };

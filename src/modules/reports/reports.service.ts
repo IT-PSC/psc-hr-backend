@@ -1,11 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { todayInPhnomPenh } from '../../common/dates';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { filterByScope, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { FinanceService } from '../finance/finance.service';
 import { money } from '../finance/money';
-import { HrMonthlyQueryDto, HrTrendsQueryDto } from './dto/reports.dto';
+import { HrMonthlyQueryDto, HrTrendsQueryDto, TeamActivityQueryDto } from './dto/reports.dto';
 
 @Injectable()
 export class ReportsService {
@@ -40,6 +40,51 @@ export class ReportsService {
         managerId: row.managerId,
       })),
     ).map((row) => row.employeeId);
+  }
+
+  async teamActivity(query: TeamActivityQueryDto, payload: JwtPayload) {
+    const { from, to, departmentId } = query;
+    if (from > to) throw new BadRequestException('Start date must be on or before the end date');
+    const today = todayInPhnomPenh();
+    const employeeIds = await this.scopedEmployeeIds(payload);
+    const employees = await this.prisma.employee.findMany({
+      where: { id: employeeIds ? { in: employeeIds } : undefined, departmentId, status: { not: 'resigned' } },
+      select: { id: true },
+    });
+    const employeeId = { in: employees.map((employee) => employee.id) };
+    const date = { gte: from, lte: to };
+    const [presentToday, attendance, leave, balances, overtime] = await Promise.all([
+      this.prisma.attendanceDay.count({ where: { employeeId, date: today, status: { in: ['present', 'late'] } } }),
+      this.prisma.attendanceDay.groupBy({
+        by: ['status'],
+        where: { employeeId, date, status: { notIn: ['weekend', 'holiday'] } },
+        _count: { _all: true },
+      }),
+      this.prisma.leaveRequest.groupBy({
+        by: ['status'],
+        where: { employeeId, startDate: { lte: new Date(to) }, endDate: { gte: new Date(from) } },
+        _count: { _all: true },
+      }),
+      this.prisma.leaveBalance.groupBy({
+        by: ['leaveTypeId'],
+        where: { employeeId, year: Number(to.slice(0, 4)) },
+        _sum: { remaining: true },
+      }),
+      this.prisma.overtimeRequest.aggregate({
+        where: { employeeId, date, status: 'approved' },
+        _sum: { hours: true },
+      }),
+    ]);
+    const attendanceCounts = countMap(attendance);
+    const recorded = attendance.reduce((total, row) => total + row._count._all, 0);
+    const attended = (attendanceCounts.present ?? 0) + (attendanceCounts.late ?? 0) + (attendanceCounts.leave ?? 0);
+    return {
+      presentToday,
+      attendanceRate: recorded ? Math.round(attended / recorded * 1000) / 10 : 0,
+      leaveByStatus: countMap(leave),
+      leaveBalances: Object.fromEntries(balances.map((row) => [row.leaveTypeId, Number(row._sum.remaining ?? 0)])),
+      overtimeHours: Number(overtime._sum.hours ?? 0),
+    };
   }
 
   async hrSummary(payload?: JwtPayload) {
@@ -149,6 +194,7 @@ export class ReportsService {
       query.year ?? todayYear,
       query.month ?? todayMonth,
       payload,
+      query.departmentId,
     );
   }
 
@@ -164,10 +210,16 @@ export class ReportsService {
     return { months, items };
   }
 
-  private async monthSnapshot(year: number, month: number, payload?: JwtPayload) {
+  private async monthSnapshot(year: number, month: number, payload?: JwtPayload, departmentId?: string) {
     const bounds = monthBounds(year, month);
     const activeStatuses = ['active', 'probation', 'on_leave'];
-    const employeeIds = await this.scopedEmployeeIds(payload);
+    const scopedIds = await this.scopedEmployeeIds(payload);
+    const employeeIds = departmentId
+      ? (await this.prisma.employee.findMany({
+          where: { departmentId, id: scopedIds ? { in: scopedIds } : undefined },
+          select: { id: true },
+        })).map((employee) => employee.id)
+      : scopedIds;
     const idFilter = employeeIds ? { id: { in: employeeIds } } : {};
     const relatedFilter = employeeIds ? { employeeId: { in: employeeIds } } : {};
     const [headcount, newHires, exits, attendance, leaves] = await Promise.all([

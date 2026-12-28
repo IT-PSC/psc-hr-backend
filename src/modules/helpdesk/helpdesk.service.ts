@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, filterByScope, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import {
   AddMessageDto,
@@ -64,6 +64,7 @@ export class HelpdeskService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'helpdesk', 'view')) return { items: [] };
     const rows = await this.prisma.helpdeskTicket.findMany({
+      where: getScope(user, 'helpdesk', 'view') === 'own' ? { employeeId: user.employeeId } : undefined,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -106,6 +107,12 @@ export class HelpdeskService {
     }
     const employeeId = dto.employeeId ?? payload.employeeId;
     if (!employeeId) throw new BadRequestException('employeeId required');
+    if (!can(user, 'helpdesk', 'create', { employeeId })) {
+      throw new ForbiddenException('Cannot open a ticket for this employee');
+    }
+    if (!dto.subject.trim() || !dto.message.trim()) {
+      throw new BadRequestException('A subject and message are required');
+    }
     const row = await this.prisma.helpdeskTicket.create({
       data: {
         employeeId,

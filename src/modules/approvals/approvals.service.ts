@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   forwardRef,
   Inject,
@@ -8,8 +9,9 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope, isFinanceApproverOnly } from '../../common/roles/can';
+import { can, getScope, isFinanceApproverOnly } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
+import { TimeService } from '../time/time.service';
 import { LeaveService } from '../leave/leave.service';
 import { LifecycleService } from '../lifecycle/lifecycle.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -27,6 +29,8 @@ export class ApprovalsService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => LeaveService))
     private readonly leave: LeaveService,
+    @Inject(forwardRef(() => TimeService))
+    private readonly time: TimeService,
     @Inject(forwardRef(() => OvertimeService))
     private readonly overtime: OvertimeService,
     @Inject(forwardRef(() => TimesheetService))
@@ -77,27 +81,25 @@ export class ApprovalsService {
 
   async list(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'approvals', 'view')) {
-      return { items: [] };
-    }
+    const scope = getScope(user, 'approvals', 'view');
+    if (!scope) return { items: [] };
+
+    const requesterIds = scope === 'own'
+      ? [user.employeeId]
+      : scope === 'team'
+        ? [user.employeeId, ...(user.teamIds ?? [])]
+        : undefined;
     const rows = await this.prisma.approvalRequest.findMany({
-      orderBy: { createdAt: 'desc' },
+      where: {
+        requesterId: requesterIds ? { in: requesterIds } : undefined,
+        OR: isFinanceApproverOnly(user)
+          ? [{ type: { in: [...FINANCE_APPROVAL_TYPES] } }, { requesterId: user.employeeId }]
+          : undefined,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 100,
     });
-    const mapped = rows.map((r) => ({
-      ...this.map(r),
-      employeeId: r.requesterId,
-    }));
-    const visible = filterByScope(user, 'approvals', 'view', mapped);
-    return {
-      items: isFinanceApproverOnly(user)
-        ? visible.filter(
-            (r) =>
-              FINANCE_APPROVAL_TYPES.has(r.type) ||
-              r.requesterId === user.employeeId,
-          )
-        : visible,
-    };
+    return { items: rows.map((row) => ({ ...this.map(row), employeeId: row.requesterId })) };
   }
 
   async submit(
@@ -198,57 +200,39 @@ export class ApprovalsService {
 
     const actorId = payload.employeeId ?? payload.sub;
 
-    if (
-      row.type === 'leave' &&
-      row.relatedId &&
-      (status === 'approved' || status === 'rejected')
-    ) {
-      await this.leave.applyApprovalDecision(
-        row.relatedId,
-        status,
-        actorId,
-        note,
-      );
-    }
-
-    if (row.type === 'leave' && row.relatedId && status === 'returned') {
-      await this.prisma.leaveRequest.updateMany({
-        where: { id: row.relatedId, status: 'pending' },
-        data: { status: 'cancelled', rejectComment: note ?? 'Returned' },
-      });
-    }
-
-    if (
-      row.type === 'overtime' &&
-      row.relatedId &&
-      (status === 'approved' || status === 'rejected')
-    ) {
-      await this.overtime.applyApprovalDecision(
-        row.relatedId,
-        status,
-        actorId,
-        note,
-      );
-    }
-
-    if (row.type === 'overtime' && row.relatedId && status === 'returned') {
-      await this.prisma.overtimeRequest.updateMany({
-        where: { id: row.relatedId, status: 'pending' },
-        data: { status: 'cancelled', rejectComment: note ?? 'Returned' },
-      });
-    }
-
-    if (
-      row.type === 'timesheet' &&
-      row.relatedId &&
-      (status === 'approved' || status === 'rejected')
-    ) {
-      await this.timesheets.applyApprovalDecision(
-        row.relatedId,
-        status,
-        actorId,
-      );
-    }
+    const decision = {
+      status,
+      note,
+      decidedAt: new Date(),
+      decidedById: actorId,
+    };
+    const relatedId = row.relatedId;
+    const atomicDecision = relatedId && status !== 'pending' &&
+      (row.type === 'leave' || row.type === 'attendance_correction' || row.type === 'timesheet' || row.type === 'overtime' || row.type === 'shift_swap')
+      ? await this.prisma.$transaction(async (tx) => {
+          if (row.type === 'leave') {
+            await this.leave.applyApprovalDecision(tx, relatedId, status, actorId, note);
+          } else if (row.type === 'timesheet') {
+            await this.timesheets.applyApprovalDecision(tx, row.id, status, payload, decision.decidedAt, note);
+          } else if (row.type === 'overtime') {
+            await this.overtime.applyApprovalDecision(tx, relatedId, status, actorId, note);
+          } else if (row.type === 'shift_swap') {
+            await this.time.applyShiftSwapDecision(tx, relatedId, status, payload, decision.decidedAt);
+          } else {
+            await this.time.applyCorrectionDecision(tx, relatedId, status, actorId, decision.decidedAt);
+          }
+          return tx.approvalRequest.update({
+            where: { id, status: 'pending' },
+            data: decision,
+          });
+        }, row.type === 'timesheet' ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : undefined)
+          .catch((error: unknown) => {
+            if (row.type === 'timesheet' && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+              throw new ConflictException('Timesheet changed during review. Refresh and try again');
+            }
+            throw error;
+          })
+      : null;
 
     if (
       row.type === 'resignation' &&
@@ -298,14 +282,9 @@ export class ApprovalsService {
       await this.applyExpenseDecision(row.relatedId, status, actorId, note);
     }
 
-    const updated = await this.prisma.approvalRequest.update({
+    const updated = atomicDecision ?? await this.prisma.approvalRequest.update({
       where: { id },
-      data: {
-        status,
-        note,
-        decidedAt: new Date(),
-        decidedById: actorId,
-      },
+      data: decision,
     });
 
     const statusLabel =
@@ -329,7 +308,7 @@ export class ApprovalsService {
         ? `${row.summary} ត្រូវបាន${statusLabel}.`
         : `សំណើ ${row.type} របស់អ្នកត្រូវបាន${statusLabel}.`,
       type: status === 'approved' ? 'success' : 'warning',
-      link: '/approvals',
+      link: '/my-requests',
       approvalRequestId: row.id,
     });
 
@@ -344,17 +323,7 @@ export class ApprovalsService {
     if (!row.relatedId) return;
     const id = row.relatedId;
     const decidedAt = new Date();
-    if (row.type === 'attendance_correction') {
-      await this.applyAttendanceCorrection(id, status, actorId, decidedAt);
-    } else if (row.type === 'shift_swap') {
-      await this.applyStatusOnly(
-        'shiftSwapRequest',
-        id,
-        status,
-        actorId,
-        decidedAt,
-      );
-    } else if (row.type === 'profile_change') {
+    if (row.type === 'profile_change') {
       await this.applyProfileChange(id, status, actorId, decidedAt);
     } else if (row.type === 'org_change') {
       await this.applyOrgChange(id, status, actorId, decidedAt);
@@ -369,77 +338,8 @@ export class ApprovalsService {
     }
   }
 
-  private parsePunch(ymd: string, value: string): Date {
-    const trimmed = value.trim();
-    if (/^\d{2}:\d{2}$/.test(trimmed)) {
-      return new Date(`${ymd}T${trimmed}:00+07:00`);
-    }
-    if (/^\d{2}:\d{2}:\d{2}$/.test(trimmed)) {
-      return new Date(`${ymd}T${trimmed}+07:00`);
-    }
-    const parsed = new Date(trimmed);
-    if (Number.isNaN(parsed.getTime())) {
-      throw new BadRequestException(`Invalid punch time: ${value}`);
-    }
-    return parsed;
-  }
-
-  private async applyAttendanceCorrection(
-    id: string,
-    status: ApprovalStatus,
-    actorId: string,
-    decidedAt: Date,
-  ) {
-    const correction = await this.prisma.attendanceCorrection.findUnique({
-      where: { id },
-    });
-    if (!correction) throw new NotFoundException('Attendance correction not found');
-    if (correction.status !== 'pending') {
-      throw new BadRequestException(`Correction already ${correction.status}`);
-    }
-    if (status !== 'approved') {
-      await this.prisma.attendanceCorrection.update({
-        where: { id },
-        data: { status, decidedAt, decidedById: actorId },
-      });
-      return;
-    }
-    const ymd = correction.date.toISOString().slice(0, 10);
-    const checkIn = this.parsePunch(ymd, correction.correctCheckIn);
-    const checkOut = this.parsePunch(ymd, correction.correctCheckOut);
-    if (checkOut.getTime() < checkIn.getTime()) {
-      throw new BadRequestException('correctCheckOut is before correctCheckIn');
-    }
-    const hoursWorked =
-      Math.round(((checkOut.getTime() - checkIn.getTime()) / 3_600_000) * 100) /
-      100;
-    const overtimeHours = Math.max(0, Math.round((hoursWorked - 8) * 100) / 100);
-    await this.prisma.$transaction([
-      this.prisma.attendanceDay.upsert({
-        where: {
-          employeeId_date: { employeeId: correction.employeeId, date: ymd },
-        },
-        create: {
-          employeeId: correction.employeeId,
-          date: ymd,
-          checkIn,
-          checkOut,
-          hoursWorked,
-          overtimeHours,
-          status: 'present',
-          timezone: 'Asia/Phnom_Penh',
-        },
-        update: { checkIn, checkOut, hoursWorked, overtimeHours },
-      }),
-      this.prisma.attendanceCorrection.update({
-        where: { id },
-        data: { status: 'approved', decidedAt, decidedById: actorId },
-      }),
-    ]);
-  }
-
   private async applyStatusOnly(
-    model: 'shiftSwapRequest' | 'staffingRequest',
+    model: 'staffingRequest',
     id: string,
     status: ApprovalStatus,
     actorId: string,

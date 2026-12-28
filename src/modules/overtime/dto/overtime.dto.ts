@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsISO8601,
+  Max,
   IsNumber,
   IsOptional,
   IsString,
@@ -16,12 +18,23 @@ export class CreateOvertimeDto {
   @ApiProperty({ example: 2.5 })
   @IsNumber()
   @Min(0.25)
+  @Max(24)
   hours!: number;
 
   @ApiProperty()
   @IsString()
   @MinLength(1)
   reason!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  startAt?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  endAt?: string;
 
   @ApiPropertyOptional({ enum: ['normal_working_day', 'day_off', 'public_holiday'] })
   @IsOptional()

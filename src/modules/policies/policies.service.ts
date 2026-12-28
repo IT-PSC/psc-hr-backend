@@ -57,7 +57,10 @@ export class PoliciesService {
     if (!can(user, 'policies', 'view')) return { items: [] };
     const canManage = can(user, 'policies', 'edit') || can(user, 'policies', 'create');
     const rows = await this.prisma.policyDocument.findMany({
-      where: canManage ? undefined : { published: true },
+      where: canManage ? undefined : {
+        published: true,
+        target: { in: user.departmentId ? ['all', user.departmentId] : ['all'] },
+      },
       include: {
         _count: { select: { acks: true } },
         acks: payload.employeeId
@@ -127,7 +130,8 @@ export class PoliciesService {
       throw new ForbiddenException('Missing permission: policies:view');
     }
     const policy = await this.prisma.policyDocument.findUnique({ where: { id } });
-    if (!policy || !policy.published) {
+    if (!policy || !policy.published ||
+        (policy.target !== 'all' && policy.target !== user.departmentId)) {
       throw new NotFoundException('Published policy not found');
     }
     const ack = await this.prisma.policyAcknowledgement.upsert({
@@ -141,7 +145,7 @@ export class PoliciesService {
         policyId: id,
         employeeId: payload.employeeId,
       },
-      update: { acknowledgedAt: new Date() },
+      update: {},
     });
     return {
       id: ack.id,

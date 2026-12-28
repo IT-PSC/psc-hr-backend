@@ -1,14 +1,35 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
   forwardRef,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { isDeepStrictEqual } from 'node:util';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
+import { todayYmdPhnomPenh } from '../../common/time/phnom-penh';
 import { ApprovalsService } from '../approvals/approvals.service';
+
+export interface TimesheetDay {
+  date: string;
+  checkIn: string | null;
+  checkOut: string | null;
+  hours: number;
+  status: string;
+}
+
+export interface TimesheetSnapshot {
+  attendance: TimesheetDay[];
+  overtime: { date: string; hours: number }[];
+}
+
+const COMPANY = 'company';
+const EMPLOYEE_SCOPE = 'employee:';
+const WORK_STATUSES = new Set(['present', 'late', 'half_day']);
 
 @Injectable()
 export class TimesheetService {
@@ -27,187 +48,254 @@ export class TimesheetService {
     };
   }
 
-  private monthRange(month: string) {
-    if (!/^\d{4}-\d{2}$/.test(month)) {
+  monthRange(month: string) {
+    if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) {
       throw new BadRequestException('month must be YYYY-MM');
     }
-    const start = `${month}-01`;
-    const [y, m] = month.split('-').map(Number);
-    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const end = `${month}-${String(last).padStart(2, '0')}`;
-    return { start, end };
+    const [year, number] = month.split('-').map(Number);
+    const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+    return { gte: `${month}-01`, lte: `${month}-${last}` };
   }
 
-  async summary(payload: JwtPayload, month: string) {
-    const user = this.toCurrentUser(payload);
-    if (!can(user, 'timesheet', 'view')) return { month, items: [], locked: false };
-
-    const { start, end } = this.monthRange(month);
-    const days = await this.prisma.attendanceDay.findMany({
-      where: { date: { gte: start, lte: end } },
-      orderBy: [{ employeeId: 'asc' }, { date: 'asc' }],
-    });
-    const scoped = filterByScope(
-      user,
-      'timesheet',
-      'view',
-      days.map((d) => ({
-        employeeId: d.employeeId,
-        date: d.date,
-        hoursWorked: d.hoursWorked != null ? Number(d.hoursWorked) : 0,
-        overtimeHours: d.overtimeHours != null ? Number(d.overtimeHours) : 0,
-        status: d.status,
-      })),
-    );
-
-    const byEmp = new Map<
-      string,
-      {
-        employeeId: string;
-        worked: number;
-        late: number;
-        absent: number;
-        leaveDays: number;
-        otHours: number;
-        days: number;
-      }
-    >();
-    for (const row of scoped) {
-      const cur = byEmp.get(row.employeeId) ?? {
-        employeeId: row.employeeId,
-        worked: 0,
-        late: 0,
-        absent: 0,
-        leaveDays: 0,
-        otHours: 0,
-        days: 0,
-      };
-      cur.days += 1;
-      cur.worked += row.hoursWorked;
-      cur.otHours += row.overtimeHours;
-      if (row.status === 'late') cur.late += 1;
-      if (row.status === 'absent') cur.absent += 1;
-      if (row.status === 'leave') cur.leaveDays += 1;
-      byEmp.set(row.employeeId, cur);
+  private employeeWhere(user: CurrentUser): Prisma.EmployeeWhereInput {
+    switch (getScope(user, 'timesheet', 'view')) {
+      case 'company':
+        return {};
+      case 'team':
+        return { OR: [{ id: { in: [user.employeeId, ...(user.teamIds ?? [])] } }, { managerId: user.employeeId }] };
+      case 'department':
+        return user.departmentId ? { departmentId: user.departmentId } : { id: user.employeeId };
+      default:
+        return { id: user.employeeId };
     }
+  }
 
-    const lock = await this.prisma.timesheetLock.findUnique({ where: { month } });
-    const approval = await this.prisma.timesheetApproval.findUnique({
-      where: { month_scopeKey: { month, scopeKey: 'company' } },
-    });
+  async readSnapshots(db: Prisma.TransactionClient, month: string, employeeIds: string[]) {
+    const date = this.monthRange(month);
+    const [attendance, overtime] = await Promise.all([
+      db.attendanceDay.findMany({
+        where: { employeeId: { in: employeeIds }, date },
+        orderBy: { date: 'asc' },
+      }),
+      db.overtimeRequest.findMany({
+        where: { employeeId: { in: employeeIds }, date, status: 'approved', includeInPayroll: true },
+        orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      }),
+    ]);
+    const result = new Map(employeeIds.map((id) => [id, {
+      attendance: [] as TimesheetDay[],
+      overtime: [] as TimesheetSnapshot['overtime'],
+    }]));
+    for (const day of attendance) {
+      result.get(day.employeeId)?.attendance.push({
+        date: day.date,
+        checkIn: day.checkIn?.toISOString() ?? null,
+        checkOut: day.checkOut?.toISOString() ?? null,
+        hours: day.hoursWorked == null && day.checkIn && day.checkOut
+          ? Math.round((day.checkOut.getTime() - day.checkIn.getTime()) / 36_000) / 100
+          : Number(day.hoursWorked ?? 0),
+        status: day.status,
+      });
+    }
+    for (const row of overtime) {
+      result.get(row.employeeId)?.overtime.push({
+        date: row.date,
+        hours: Number(row.hoursToPay ?? row.hours),
+      });
+    }
+    return result;
+  }
 
+  summarizeSnapshot(snapshot: TimesheetSnapshot) {
+    const complete = snapshot.attendance.filter((day) => day.checkIn && day.checkOut);
+    const missingDates = snapshot.attendance.filter((day) =>
+      Boolean(day.checkIn) !== Boolean(day.checkOut) ||
+      (WORK_STATUSES.has(day.status) && (!day.checkIn || !day.checkOut)),
+    ).map((day) => day.date);
+    const sum = (hours: number[]) => Math.round(hours.reduce((total, value) => total + value, 0) * 100) / 100;
     return {
-      month,
-      locked: !!lock,
-      lock: lock
-        ? {
-            month: lock.month,
-            lockedBy: lock.lockedBy,
-            lockedAt: lock.lockedAt.toISOString(),
-          }
-        : null,
-      approval: approval
-        ? {
-            id: approval.id,
-            status: approval.status,
-            requestedBy: approval.requestedBy,
-            decidedBy: approval.decidedBy,
-            decidedAt: approval.decidedAt?.toISOString(),
-          }
-        : null,
-      items: [...byEmp.values()].map((i) => ({
-        ...i,
-        worked: Math.round(i.worked * 100) / 100,
-        otHours: Math.round(i.otHours * 100) / 100,
-      })),
+      worked: sum(complete.map((day) => day.hours)),
+      workedDays: complete.length,
+      late: snapshot.attendance.filter((day) => day.status === 'late').length,
+      absent: snapshot.attendance.filter((day) => day.status === 'absent').length,
+      leaveDays: snapshot.attendance.filter((day) => day.status === 'leave').length,
+      otHours: sum(snapshot.overtime.map((row) => row.hours)),
+      missingDates,
     };
   }
 
-  async submit(payload: JwtPayload, month: string) {
+  async summary(payload: JwtPayload, month: string, employeeId?: string) {
+    this.monthRange(month);
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'timesheet', 'approve') && !can(user, 'timesheet', 'edit')) {
+    if (!can(user, 'timesheet', 'view')) throw new ForbiddenException('Missing permission: timesheet:view');
+
+    const employees = await this.prisma.employee.findMany({
+      where: { AND: [this.employeeWhere(user), employeeId ? { id: employeeId } : {}] },
+      select: { id: true, firstName: true, lastName: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+    if (employeeId && !employees.length) throw new ForbiddenException('Cannot view this timesheet');
+    const ids = employees.map(({ id }) => id);
+    const [live, lock, submissions] = await Promise.all([
+      this.readSnapshots(this.prisma, month, ids),
+      this.prisma.timesheetLock.findUnique({ where: { month } }),
+      this.prisma.timesheetApproval.findMany({
+        where: { month, scopeKey: { in: [COMPANY, ...ids.map((id) => EMPLOYEE_SCOPE + id)] } },
+      }),
+    ]);
+    const decisionIds = submissions.flatMap((row) => row.approvalId ? [row.approvalId] : []);
+    const decisions = await this.prisma.approvalRequest.findMany({
+      where: { id: { in: decisionIds } },
+      select: { id: true, note: true },
+    });
+    const notes = new Map(decisions.map(({ id, note }) => [id, note]));
+    const byScope = new Map(submissions.map((row) => [row.scopeKey, row]));
+    const items = employees.flatMap((employee) => {
+      const current = live.get(employee.id)!;
+      const submission = byScope.get(EMPLOYEE_SCOPE + employee.id);
+      if (!current.attendance.length && !current.overtime.length && !submission) return [];
+      const saved = submission?.snapshot as TimesheetSnapshot | null | undefined;
+      const frozen = saved && (submission?.status === 'pending' || submission?.status === 'approved');
+      const displayed = frozen ? saved : current;
+      return [{
+        employeeId: employee.id,
+        employeeName: `${employee.firstName} ${employee.lastName}`,
+        ...this.summarizeSnapshot(displayed),
+        // Return the daily detail only for the selected employee or their own row.
+        entries: employee.id === (employeeId ?? user.employeeId) ? displayed.attendance : undefined,
+        approvedOvertime: employee.id === (employeeId ?? user.employeeId) ? displayed.overtime : undefined,
+        submission: submission ? {
+          id: submission.id,
+          status: submission.status,
+          approvalId: submission.approvalId,
+          note: submission.approvalId ? notes.get(submission.approvalId) : null,
+          decidedAt: submission.decidedAt,
+          changedSinceSubmission: Boolean(saved && !isDeepStrictEqual(saved, current)),
+        } : null,
+      }];
+    });
+    const companyApproval = byScope.get(COMPANY);
+    return {
+      month,
+      locked: Boolean(lock),
+      lock,
+      canSubmitOwn: Boolean(user.employeeId && can(user, 'timesheet', 'create', { employeeId: user.employeeId })),
+      approval: getScope(user, 'timesheet', 'view') === 'company' && companyApproval
+        ? { id: companyApproval.id, status: companyApproval.status }
+        : null,
+      items,
+    };
+  }
+
+  async submit(payload: JwtPayload, month: string, company = false) {
+    const user = this.toCurrentUser(payload);
+    if (company ? getScope(user, 'timesheet', 'edit') !== 'company'
+      : !user.employeeId || !can(user, 'timesheet', 'create', { employeeId: user.employeeId })) {
       throw new ForbiddenException('Missing permission: timesheet submit');
     }
     this.monthRange(month);
-    const existing = await this.prisma.timesheetApproval.findUnique({
-      where: { month_scopeKey: { month, scopeKey: 'company' } },
-    });
-    if (existing?.status === 'approved') {
-      throw new BadRequestException('Timesheet already approved');
+    if (month > todayYmdPhnomPenh().slice(0, 7)) {
+      throw new BadRequestException('Cannot submit a future timesheet');
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const approval = await this.approvals.createInTx(tx, {
-        type: 'timesheet',
-        requesterId: payload.employeeId ?? payload.sub,
-        summary: `Timesheet ${month}`,
-        relatedId: `${month}:company`,
-        relatedType: 'timesheet',
-      });
-      const row = await tx.timesheetApproval.upsert({
-        where: { month_scopeKey: { month, scopeKey: 'company' } },
-        create: {
-          month,
-          scopeKey: 'company',
-          status: 'pending',
-          requestedBy: payload.employeeId ?? payload.sub,
-          approvalId: approval.id,
-        },
-        update: {
-          status: 'pending',
-          requestedBy: payload.employeeId ?? payload.sub,
-          approvalId: approval.id,
-          decidedBy: null,
-          decidedAt: null,
-        },
-      });
-      return {
-        id: row.id,
-        month: row.month,
-        status: row.status,
-        approvalId: row.approvalId,
-      };
-    });
+    const requesterId = user.employeeId || payload.sub;
+    const scopeKey = company ? COMPANY : EMPLOYEE_SCOPE + user.employeeId;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        if (await tx.timesheetLock.findUnique({ where: { month } })) {
+          throw new ConflictException('This timesheet month is locked');
+        }
+        const where = { month_scopeKey: { month, scopeKey } };
+        const current = await tx.timesheetApproval.findUnique({ where });
+        if (current?.status === 'pending' || current?.status === 'approved') {
+          throw new ConflictException('This timesheet has already been submitted');
+        }
+        let snapshot: Prisma.InputJsonValue | undefined;
+        if (!company) {
+          const live = (await this.readSnapshots(tx, month, [user.employeeId])).get(user.employeeId)!;
+          if (!live.attendance.length && !live.overtime.length) {
+            throw new BadRequestException('There are no records to submit this month');
+          }
+          const { missingDates } = this.summarizeSnapshot(live);
+          if (missingDates.length) {
+            throw new BadRequestException('Resolve missing punches before submitting the timesheet');
+          }
+          snapshot = { attendance: live.attendance.map((day) => ({ ...day })), overtime: live.overtime.map((row) => ({ ...row })) };
+        }
+        const approval = await this.approvals.createInTx(tx, {
+          type: 'timesheet',
+          requesterId,
+          summary: company ? `Company timesheet ${month}` : `Timesheet ${month}`,
+          relatedId: `${month}:${scopeKey}`,
+          relatedType: 'timesheet',
+        });
+        const data = { status: 'pending', requestedBy: requesterId, approvalId: approval.id, snapshot };
+        return tx.timesheetApproval.upsert({
+          where,
+          create: { month, scopeKey, ...data },
+          update: { ...data, decidedBy: null, decidedAt: null },
+          select: { id: true, month: true, status: true, approvalId: true },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
+        throw new ConflictException('Timesheet changed during submission. Refresh and check its status');
+      }
+      throw error;
+    }
   }
 
   async lock(payload: JwtPayload, month: string) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'timesheet', 'edit')) {
+    if (getScope(user, 'timesheet', 'edit') !== 'company') {
       throw new ForbiddenException('Missing permission: timesheet:edit');
     }
     this.monthRange(month);
-    const row = await this.prisma.timesheetLock.upsert({
+    return this.prisma.timesheetLock.upsert({
       where: { month },
-      create: {
-        month,
-        lockedBy: payload.employeeId ?? payload.sub,
-      },
-      update: {
-        lockedBy: payload.employeeId ?? payload.sub,
-        lockedAt: new Date(),
-      },
+      create: { month, lockedBy: payload.employeeId ?? payload.sub },
+      update: { lockedBy: payload.employeeId ?? payload.sub, lockedAt: new Date() },
+      select: { month: true, lockedBy: true, lockedAt: true },
     });
-    return {
-      month: row.month,
-      lockedBy: row.lockedBy,
-      lockedAt: row.lockedAt.toISOString(),
-    };
   }
 
   async applyApprovalDecision(
-    relatedId: string,
-    status: 'approved' | 'rejected',
-    actorId: string,
+    tx: Prisma.TransactionClient,
+    approvalId: string,
+    status: 'approved' | 'rejected' | 'returned',
+    payload: JwtPayload,
+    decidedAt: Date,
+    note?: string,
   ) {
-    const [month, scopeKey = 'company'] = relatedId.split(':');
-    if (!month) return;
-    await this.prisma.timesheetApproval.updateMany({
-      where: { month, scopeKey },
-      data: {
-        status,
-        decidedBy: actorId,
-        decidedAt: new Date(),
-      },
+    const row = await tx.timesheetApproval.findUnique({ where: { approvalId } });
+    if (!row || row.status !== 'pending') {
+      throw new ConflictException('This timesheet submission is no longer pending');
+    }
+    const user = this.toCurrentUser(payload);
+    if (row.scopeKey.startsWith(EMPLOYEE_SCOPE)) {
+      const employeeId = row.scopeKey.slice(EMPLOYEE_SCOPE.length);
+      if (!can(user, 'timesheet', 'approve', { employeeId }) && getScope(user, 'timesheet', 'edit') !== 'company') {
+        throw new ForbiddenException('Cannot decide this employee timesheet');
+      }
+      if (status === 'returned' && !note?.trim()) {
+        throw new BadRequestException('A return note is required');
+      }
+      if (status === 'approved') {
+        if (await tx.timesheetLock.findUnique({ where: { month: row.month } })) {
+          throw new ConflictException('This timesheet month is locked');
+        }
+        const current = (await this.readSnapshots(tx, row.month, [employeeId])).get(employeeId);
+        if (!isDeepStrictEqual(row.snapshot, current)) {
+          throw new ConflictException('Attendance or approved overtime changed. Return the timesheet for resubmission');
+        }
+      }
+    } else if (getScope(user, 'approvals', 'approve') !== 'company') {
+      throw new ForbiddenException('Company timesheets require a company approver');
+    }
+    const changed = await tx.timesheetApproval.updateMany({
+      where: { id: row.id, approvalId, status: 'pending' },
+      data: { status, decidedBy: payload.employeeId ?? payload.sub, decidedAt },
     });
+    if (!changed.count) throw new ConflictException('This timesheet submission was already decided');
   }
 }

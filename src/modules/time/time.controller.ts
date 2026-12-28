@@ -9,7 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Prisma } from '@prisma/client';
+import { IsIn } from 'class-validator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
 import type { JwtPayload } from '../../common/roles/types';
@@ -20,6 +20,11 @@ import {
   CreateShiftSwapDto,
 } from './dto/attendance-ops.dto';
 import { TimeService } from './time.service';
+
+class ReconcileAttendanceDto {
+  @IsIn(['late', 'present'])
+  status!: 'late' | 'present';
+}
 
 @ApiTags('Attendance')
 @ApiBearerAuth()
@@ -46,6 +51,13 @@ export class TimeController {
     return this.time.today(user);
   }
 
+  @Get('attendance/policy')
+  @RequirePermission('attendance', 'create')
+  @ApiOperation({ summary: 'Read the effective attendance methods and office locations' })
+  punchPolicy() {
+    return this.time.punchPolicy();
+  }
+
   @Get('attendance/:id')
   @RequirePermission('attendance', 'view')
   @ApiOperation({ summary: 'Get attendance day by id' })
@@ -59,7 +71,8 @@ export class TimeController {
   checkIn(@CurrentUser() user: JwtPayload, @Body() body: PunchMetaDto) {
     return this.time.checkIn(
       user,
-      body.meta as Prisma.InputJsonValue | undefined,
+      body.meta,
+      body.position,
     );
   }
 
@@ -69,7 +82,8 @@ export class TimeController {
   checkOut(@CurrentUser() user: JwtPayload, @Body() body: PunchMetaDto) {
     return this.time.checkOut(
       user,
-      body.meta as Prisma.InputJsonValue | undefined,
+      body.meta,
+      body.position,
     );
   }
 
@@ -83,6 +97,17 @@ export class TimeController {
     @Query() query: AttendanceQueryDto,
   ) {
     return this.time.reconcile(user, query);
+  }
+
+  @Patch('reconcile/:id')
+  @RequirePermission('attendance', 'approve')
+  @ApiOperation({ summary: 'Confirm or clear a late arrival within approval scope' })
+  updateReconciliation(
+    @Param('id') id: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: ReconcileAttendanceDto,
+  ) {
+    return this.time.updateReconciliation(id, dto.status, user);
   }
 
   @Get('corrections')
@@ -139,6 +164,12 @@ export class TimeController {
   })
   deleteCorrection(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.time.deleteCorrection(id, user);
+  }
+
+  @Get('shift-swaps/options')
+  @RequirePermission('attendance', 'create')
+  swapOptions(@CurrentUser() user: JwtPayload) {
+    return this.time.shiftSwapOptions(user);
   }
 
   @Get('shift-swaps')

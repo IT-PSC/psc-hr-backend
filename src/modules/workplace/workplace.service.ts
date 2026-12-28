@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -8,8 +9,9 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, filterByScope, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
+import { todayYmdPhnomPenh } from '../../common/time/phnom-penh';
 import { ApprovalsService } from '../approvals/approvals.service';
 import {
   CreateKudosDto,
@@ -93,6 +95,10 @@ export class WorkplaceService {
     }
     const employeeId = dto.employeeId ?? payload.employeeId;
     if (!employeeId) throw new BadRequestException('employeeId required');
+    if (!can(user, 'letters', 'create', { employeeId })) {
+      throw new ForbiddenException('Cannot request a letter for this employee');
+    }
+
 
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.letterRequest.create({
@@ -161,11 +167,38 @@ export class WorkplaceService {
 
   // ── Recognition / Kudos ───────────────────────────────────────
 
+  private kudosRecipients(user: CurrentUser): Prisma.EmployeeWhereInput {
+    const scope = getScope(user, 'recognition', 'create');
+    return {
+      id: { not: user.employeeId, ...(scope === 'team' ? { in: user.teamIds ?? [] } : {}) },
+      status: { in: ['active', 'probation', 'on_leave'] },
+      ...(scope === 'department' ? { departmentId: user.departmentId ?? null } : {}),
+    };
+  }
+
+  async listKudosRecipients(payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (!user.employeeId || !can(user, 'recognition', 'create')) return { items: [] };
+    const items = await this.prisma.employee.findMany({
+      where: this.kudosRecipients(user),
+      select: { id: true, firstName: true, lastName: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+    return { items };
+  }
+
   async listKudos(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'recognition', 'view')) return { items: [] };
+    const scope = getScope(user, 'recognition', 'view');
+    if (!scope) return { items: [] };
+    const employeeIds = [user.employeeId, ...(scope === 'team' ? user.teamIds ?? [] : [])];
     const rows = await this.prisma.kudosItem.findMany({
-      where: { hidden: false },
+      where: {
+        hidden: false,
+        ...(scope === 'company' ? {} : {
+          OR: [{ fromEmployeeId: { in: employeeIds } }, { toEmployeeId: { in: employeeIds } }],
+        }),
+      },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -189,11 +222,18 @@ export class WorkplaceService {
     }
     const fromEmployeeId = payload.employeeId;
     if (!fromEmployeeId) throw new BadRequestException('employeeId required');
+    const message = dto.message.trim();
+    if (!message) throw new BadRequestException('A kudos message is required');
+    const recipient = await this.prisma.employee.findFirst({
+      where: { AND: [this.kudosRecipients(user), { id: dto.toEmployeeId }] },
+      select: { id: true },
+    });
+    if (!recipient) throw new NotFoundException('Eligible recipient not found');
     const row = await this.prisma.kudosItem.create({
       data: {
         fromEmployeeId,
         toEmployeeId: dto.toEmployeeId,
-        message: dto.message,
+        message,
         category: dto.category ?? 'great_work',
       },
     });
@@ -226,10 +266,20 @@ export class WorkplaceService {
   async listSurveys(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'surveys', 'view')) return { items: [] };
+    const canManage = can(user, 'surveys', 'create') || can(user, 'surveys', 'edit');
     const rows = await this.prisma.pulseSurvey.findMany({
+      where: getScope(user, 'surveys', 'view') === 'company' ? undefined : {
+        active: true,
+        target: { in: user.departmentId ? ['all', user.departmentId] : ['all'] },
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
-      include: { _count: { select: { responses: true } } },
+      include: {
+        _count: { select: { responses: true } },
+        participations: payload.employeeId
+          ? { where: { employeeId: payload.employeeId }, select: { surveyId: true } }
+          : false,
+      },
     });
     return {
       items: rows.map((r) => ({
@@ -241,7 +291,8 @@ export class WorkplaceService {
         closeDate: r.closeDate ?? undefined,
         active: r.active,
         createdBy: r.createdBy,
-        responseCount: r._count.responses,
+        responseCount: canManage ? r._count.responses : undefined,
+        responded: !!r.participations?.length,
         createdAt: r.createdAt.toISOString(),
       })),
     };
@@ -313,14 +364,31 @@ export class WorkplaceService {
     const survey = await this.prisma.pulseSurvey.findUnique({
       where: { id: surveyId },
     });
-    if (!survey) throw new NotFoundException('Survey not found');
-    if (!survey.active) throw new BadRequestException('Survey is closed');
-    const row = await this.prisma.pulseSurveyResponse.create({
-      data: {
-        surveyId,
-        departmentId: dto.departmentId ?? payload.departmentId,
-        answers: dto.answers as Prisma.InputJsonValue,
-      },
+    const employeeId = payload.employeeId;
+    if (!employeeId) throw new ForbiddenException('An employee profile is required');
+    if (!survey || (survey.target !== 'all' && survey.target !== user.departmentId)) {
+      throw new NotFoundException('Survey not found');
+    }
+    const today = todayYmdPhnomPenh();
+    if (!survey.active || (survey.openDate && survey.openDate > today) ||
+        (survey.closeDate && survey.closeDate < today)) {
+      throw new BadRequestException('Survey is closed');
+    }
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      await tx.pulseSurveyParticipation.create({ data: { surveyId, employeeId } });
+      return tx.pulseSurveyResponse.create({
+        data: {
+          surveyId,
+          departmentId: payload.departmentId,
+          answers: dto.answers as Prisma.InputJsonValue,
+        },
+      });
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('You have already responded to this survey');
+      }
+      throw error;
     });
     return {
       id: row.id,
@@ -334,11 +402,14 @@ export class WorkplaceService {
   async listSuggestions(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'suggestions', 'view')) return { items: [] };
+    const canEdit = can(user, 'suggestions', 'edit');
     const rows = await this.prisma.suggestionItem.findMany({
+      where: getScope(user, 'suggestions', 'view') === 'company' ? undefined : {
+        OR: [{ showOnBoard: true }, ...(user.employeeId ? [{ employeeId: user.employeeId, anonymous: false }] : [])],
+      },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    const canEdit = can(user, 'suggestions', 'edit');
     return {
       items: rows.map((r) => ({
         id: r.id,

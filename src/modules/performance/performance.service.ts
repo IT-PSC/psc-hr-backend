@@ -28,6 +28,13 @@ export class PerformanceService {
     };
   }
 
+  private employeeViewWhere(user: CurrentUser) {
+    const scope = getScope(user, 'performance', 'view');
+    if (scope === 'own') return { employeeId: user.employeeId };
+    if (scope === 'team') return { employeeId: { in: [user.employeeId, ...(user.teamIds ?? [])] } };
+    return undefined;
+  }
+
   // ── Cycles ────────────────────────────────────────────────────
 
   async listCycles(payload: JwtPayload) {
@@ -117,9 +124,7 @@ export class PerformanceService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'performance', 'view')) return { items: [] };
     const rows = await this.prisma.performanceGoal.findMany({
-      where: getScope(user, 'performance', 'view') === 'own'
-        ? { employeeId: user.employeeId }
-        : undefined,
+      where: this.employeeViewWhere(user),
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -148,6 +153,9 @@ export class PerformanceService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'performance', 'edit') && !can(user, 'performance', 'create')) {
       throw new ForbiddenException('Missing permission: performance:edit');
+    }
+    if (getScope(user, 'performance', 'edit') === 'own' && !can(user, 'performance', 'create')) {
+      throw new ForbiddenException('Missing permission to create performance records');
     }
     const target = { employeeId: dto.employeeId };
     if (
@@ -185,6 +193,11 @@ export class PerformanceService {
     if (!can(user, 'performance', 'edit', { employeeId: existing.employeeId })) {
       throw new ForbiddenException('Cannot edit another employee’s performance record');
     }
+    if (getScope(user, 'performance', 'edit') === 'own' &&
+        (dto.title !== undefined || dto.approvalStatus !== undefined || dto.dueDate !== undefined ||
+          (dto.status !== undefined && !['on_track', 'at_risk', 'done'].includes(dto.status)))) {
+      throw new ForbiddenException('Employees can update goal progress and status only');
+    }
     const row = await this.prisma.performanceGoal.update({
       where: { id },
       data: {
@@ -211,9 +224,7 @@ export class PerformanceService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'performance', 'view')) return { items: [] };
     const rows = await this.prisma.performanceReview.findMany({
-      where: getScope(user, 'performance', 'view') === 'own'
-        ? { employeeId: user.employeeId }
-        : undefined,
+      where: this.employeeViewWhere(user),
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -244,6 +255,9 @@ export class PerformanceService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'performance', 'edit') && !can(user, 'performance', 'create')) {
       throw new ForbiddenException('Missing permission: performance:edit');
+    }
+    if (getScope(user, 'performance', 'edit') === 'own' && !can(user, 'performance', 'create')) {
+      throw new ForbiddenException('Missing permission to create performance records');
     }
     const target = { employeeId: dto.employeeId };
     if (
@@ -281,6 +295,23 @@ export class PerformanceService {
     if (!existing) throw new NotFoundException('Review not found');
     if (!can(user, 'performance', 'edit', { employeeId: existing.employeeId })) {
       throw new ForbiddenException('Cannot edit another employee’s performance record');
+    }
+    const editScope = getScope(user, 'performance', 'edit');
+    if (editScope === 'own' || (editScope === 'team' && existing.employeeId === user.employeeId)) {
+      const isSelfReview = ['draft', 'self_review'].includes(existing.status) &&
+        (dto.status === undefined || dto.status === 'manager_review');
+      const isAcknowledgment = existing.status === 'pending_ack' && dto.status === 'acknowledged' &&
+        dto.selfComment === undefined && dto.selfRating === undefined;
+      if (dto.rating !== undefined || dto.managerComment !== undefined || dto.dueDate !== undefined ||
+          (!isSelfReview && !isAcknowledgment)) {
+        throw new ForbiddenException('Employees can submit a self-review or acknowledge released results');
+      }
+    }
+    if (editScope === 'team' && existing.employeeId !== user.employeeId &&
+        (existing.reviewerId !== user.employeeId || existing.status !== 'manager_review' ||
+          (dto.status !== undefined && dto.status !== 'pending_ack') ||
+          dto.selfRating !== undefined || dto.selfComment !== undefined || dto.dueDate !== undefined)) {
+      throw new ForbiddenException('Only the assigned reviewer can submit a team review');
     }
     const data: Record<string, unknown> = {
       rating: dto.rating,

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -40,10 +41,12 @@ export class RosterService {
     if (!can(user, 'roster', 'view')) return { items: [] };
     const entries = this.entryScope(user);
     const rows = await this.prisma.rosterPeriod.findMany({
-      where:
-        entries && !can(user, 'roster', 'edit')
-          ? { entries: { some: entries } }
-          : undefined,
+      where: {
+        ...(entries && !can(user, 'roster', 'edit') ? { entries: { some: entries } } : {}),
+        ...(getScope(user, 'roster', 'view') === 'own' && !can(user, 'roster', 'edit')
+          ? { status: 'published' }
+          : {}),
+      },
       orderBy: { startDate: 'desc' },
       take: 50,
       include: { _count: { select: { entries: { where: entries } } } },
@@ -72,7 +75,10 @@ export class RosterService {
       where: { id },
       include: { entries: { where: entries } },
     });
-    if (!row || (entries && !row.entries.length && !can(user, 'roster', 'edit'))) {
+    const canEdit = can(user, 'roster', 'edit');
+    const publishedOnly = getScope(user, 'roster', 'view') === 'own' && !canEdit;
+    if (!row || (publishedOnly && row.status !== 'published') ||
+        (entries && !row.entries.length && !canEdit)) {
       throw new NotFoundException('Roster period not found');
     }
     return {
@@ -120,8 +126,8 @@ export class RosterService {
 
   async publish(id: string, payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'roster', 'edit')) {
-      throw new ForbiddenException('Missing permission: roster:edit');
+    if (getScope(user, 'roster', 'edit') !== 'company') {
+      throw new ForbiddenException('Company-wide roster edit access is required to publish');
     }
     const row = await this.prisma.rosterPeriod.findUnique({ where: { id } });
     if (!row) throw new NotFoundException('Roster period not found');
@@ -141,48 +147,50 @@ export class RosterService {
     if (!can(user, 'roster', 'edit')) {
       throw new ForbiddenException('Missing permission: roster:edit');
     }
-    const period = await this.prisma.rosterPeriod.findUnique({
-      where: { id: periodId },
+    const scope = getScope(user, 'roster', 'edit');
+    return this.prisma.$transaction(async (tx) => {
+      const [period] = await tx.$queryRaw<{
+        status: string;
+        startDate: string;
+        endDate: string;
+        departmentId: string | null;
+      }[]>`
+        SELECT "status", "startDate", "endDate", "departmentId"
+        FROM "RosterPeriod" WHERE "id" = ${periodId} FOR UPDATE
+      `;
+      if (!period) throw new NotFoundException('Roster period not found');
+      if (period.status === 'published' && scope !== 'company') {
+        throw new ForbiddenException('Company-wide roster edit access is required for published rosters');
+      }
+      if (!dto.cells.length) return { upserted: 0 };
+      if (dto.cells.some((cell) => !can(user, 'roster', 'edit', { employeeId: cell.employeeId }))) {
+        throw new ForbiddenException('Roster includes employees outside your team');
+      }
+      if (dto.cells.some((cell) => {
+        const date = new Date(cell.date);
+        return !Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== cell.date ||
+          cell.date < period.startDate || cell.date > period.endDate;
+      })) {
+        throw new BadRequestException('Roster cell dates must be within the roster period');
+      }
+      if (period.departmentId && scope === 'team') {
+        const employeeIds = [...new Set(dto.cells.map((cell) => cell.employeeId))];
+        const eligibleCount = await tx.employee.count({
+          where: { id: { in: employeeIds }, departmentId: period.departmentId },
+        });
+        if (eligibleCount !== employeeIds.length) {
+          throw new ForbiddenException('Roster includes employees outside the period department');
+        }
+      }
+      for (const { employeeId, date, shiftCode } of dto.cells) {
+        await tx.rosterEntry.upsert({
+          where: { periodId_employeeId_date: { periodId, employeeId, date } },
+          create: { periodId, employeeId, date, shiftCode },
+          update: { shiftCode },
+        });
+      }
+      return { upserted: dto.cells.length };
     });
-    if (!period) throw new NotFoundException('Roster period not found');
-    if (
-      period.status === 'published' &&
-      getScope(user, 'roster', 'edit') !== 'company'
-    ) {
-      throw new ForbiddenException(
-        'Company-wide roster edit access is required for published rosters',
-      );
-    }
-    if (!dto.cells?.length) return { upserted: 0 };
-    if (
-      dto.cells.some(
-        (cell) => !can(user, 'roster', 'edit', { employeeId: cell.employeeId }),
-      )
-    ) {
-      throw new ForbiddenException('Roster includes employees outside your team');
-    }
-
-    const entries = await this.prisma.$transaction(
-      dto.cells.map((cell) =>
-        this.prisma.rosterEntry.upsert({
-          where: {
-            periodId_employeeId_date: {
-              periodId,
-              employeeId: cell.employeeId,
-              date: cell.date,
-            },
-          },
-          create: {
-            periodId,
-            employeeId: cell.employeeId,
-            date: cell.date,
-            shiftCode: cell.shiftCode,
-          },
-          update: { shiftCode: cell.shiftCode },
-        }),
-      ),
-    );
-    return { upserted: entries.length };
   }
 
   async listShiftCodes() {

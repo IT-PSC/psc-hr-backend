@@ -10,6 +10,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
+import { IsBoolean } from 'class-validator';
 import type { JwtPayload } from '../../common/roles/types';
 import { CreateEmployeeDto, UpdateEmployeeDto } from './dto/employee.dto';
 import {
@@ -18,6 +19,11 @@ import {
   UpdateRelatedUserDto,
 } from './dto/related-user.dto';
 import { EmployeesService } from './employees.service';
+
+class UpdateBirthdayPrivacyDto {
+  @IsBoolean()
+  showBirthdayToColleagues!: boolean;
+}
 
 @ApiTags('Employees')
 @ApiBearerAuth()
@@ -95,6 +101,13 @@ export class EmployeesController {
     @CurrentUser() user: JwtPayload,
   ) {
     return this.employees.unlinkRelatedUser(id, user);
+  }
+
+  @Patch('me/privacy')
+  @RequirePermission('profile', 'edit')
+  @ApiOperation({ summary: 'Update your birthday visibility preference' })
+  updateBirthdayPrivacy(@Body() dto: UpdateBirthdayPrivacyDto, @CurrentUser() user: JwtPayload) {
+    return this.employees.updateBirthdayPrivacy(user.employeeId, dto.showBirthdayToColleagues);
   }
 
   @Patch(':id')
