@@ -61,9 +61,14 @@ export class LoginChallengeDto {
   })
   challengeToken!: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: '123456',
-    description: 'Demo code returned by the local seed so Swagger can complete 2FA',
+    description: 'Present only when local demo 2FA is allowed',
   })
-  demoCodeHint!: string;
+  demoCodeHint?: string;
+
+  @ApiPropertyOptional({
+    description: 'True when production login requires authenticator enrollment',
+  })
+  enrollmentRequired?: boolean;
 }

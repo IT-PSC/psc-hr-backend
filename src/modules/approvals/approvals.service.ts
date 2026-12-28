@@ -166,7 +166,6 @@ export class ApprovalsService {
     if (!can(user, 'approvals', 'approve', { employeeId: row.requesterId })) {
       throw new ForbiddenException('This request is outside your team');
     }
-    if (user.roles.includes('system_admin')) return;
     if (
       row.requesterId === payload.employeeId ||
       row.requesterId === payload.sub

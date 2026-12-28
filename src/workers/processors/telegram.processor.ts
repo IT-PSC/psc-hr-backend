@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { Job } from 'bullmq';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { sendTelegramMessage } from '../../modules/notifications/telegram-send';
 import { QUEUE_TELEGRAM } from '../../modules/queue/queue.constants';
 import { QueueService } from '../../modules/queue/queue.service';
 
@@ -27,7 +28,7 @@ export class TelegramProcessor extends WorkerHost {
   }
 
   async process(job: Job<TelegramJob>): Promise<void> {
-    await this.queues.markJob(String(job.id), 'active');
+    await this.queues.markJob(String(job.id), 'active', undefined, QUEUE_TELEGRAM);
     const token = this.config.get<string>('TELEGRAM_BOT_TOKEN')?.trim();
     const chatId =
       job.data.chatId ||
@@ -43,35 +44,24 @@ export class TelegramProcessor extends WorkerHost {
       await this.touchOutbox(job, 'skipped', 'missing_token_or_chat');
       await this.queues.markJob(String(job.id), 'completed', {
         result: { skipped: true, reason: 'missing_token_or_chat' },
-      });
+      }, QUEUE_TELEGRAM);
       return;
     }
 
     try {
-      const res = await fetch(
-        `https://api.telegram.org/bot${token}/sendMessage`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text: text.slice(0, 4000),
-          }),
-        },
-      );
-      const body = (await res.json()) as { ok?: boolean; description?: string };
-      if (!res.ok || !body.ok) {
-        throw new Error(body.description ?? `HTTP ${res.status}`);
+      const sent = await sendTelegramMessage(token, chatId, text);
+      if (!sent.ok) {
+        throw new Error(sent.error);
       }
       await this.touchOutbox(job, 'sent');
       await this.queues.markJob(String(job.id), 'completed', {
         result: { ok: true, chatId },
-      });
+      }, QUEUE_TELEGRAM);
       this.logger.log(`telegram job=${job.id} sent chat=${chatId}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await this.touchOutbox(job, 'failed', message);
-      await this.queues.markJob(String(job.id), 'failed', { error: message });
+      await this.queues.markJob(String(job.id), 'failed', { error: message }, QUEUE_TELEGRAM);
       throw err;
     }
   }

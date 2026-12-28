@@ -10,6 +10,12 @@ const prisma = new PrismaClient();
 const PASSWORD = 'Password123!';
 
 async function main() {
+  if (
+    process.env.NODE_ENV === 'production' ||
+    (process.env.ALLOW_DEMO_SEED ?? 'true').toLowerCase() === 'false'
+  ) {
+    throw new Error('Refusing to seed demo accounts outside local/UAT');
+  }
   console.log('Seeding PSC HR…');
 
   await prisma.telegramOutbox.deleteMany();

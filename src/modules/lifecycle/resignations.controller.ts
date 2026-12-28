@@ -13,7 +13,7 @@ export class ResignationsController {
   constructor(private readonly lifecycle: LifecycleService) {}
 
   @Get()
-  @RequirePermission('resignation', 'create')
+  @RequirePermission('resignation', 'view')
   @ApiOperation({ summary: 'List resignation requests (scoped)' })
   list(@CurrentUser() user: JwtPayload) {
     return this.lifecycle.listResignations(user);

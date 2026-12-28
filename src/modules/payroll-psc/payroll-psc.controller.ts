@@ -86,6 +86,6 @@ export class PayrollPscController {
   @RequirePermission('payroll', 'edit')
   @ApiOperation({ summary: 'Mark md_approved run as paid' })
   markPaid(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
-    return this.payroll.markPaid(id, user.employeeId ?? user.sub);
+    return this.payroll.markPaid(id, user.employeeId ?? user.sub, user.roles ?? []);
   }
 }

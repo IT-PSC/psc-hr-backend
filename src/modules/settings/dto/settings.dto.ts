@@ -100,6 +100,16 @@ export class PatchPlatformSettingsDto {
   @IsOptional()
   @IsObject()
   welcomeTemplate?: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    description:
+      'Company Telegram chat id. Empty/null falls back to TELEGRAM_DEFAULT_CHAT_ID.',
+    example: '1841150705',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  telegramChatId?: string | null;
 }
 
 export class CreateOfficeLocationDto {

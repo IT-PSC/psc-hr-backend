@@ -113,7 +113,7 @@ export class ApSpecialtyController {
   }
 
   @Patch('setup')
-  @RequirePermission('ap_setup', 'edit')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({ summary: 'Update accounts-payable setup' })
   updateSetup(@Body() dto: UpdateApSetupDto) {
     return this.ap.updateSetup(dto);
@@ -141,7 +141,7 @@ export class ApSpecialtyController {
   }
 
   @Post('funds')
-  @RequirePermission('ap_setup', 'create')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({
     summary: 'Create A/P fund',
     description:
@@ -152,7 +152,7 @@ export class ApSpecialtyController {
   }
 
   @Patch('funds/:id')
-  @RequirePermission('ap_setup', 'edit')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({
     summary: 'Update A/P fund',
     description: 'Requires `ap_setup:edit`.',
@@ -162,7 +162,7 @@ export class ApSpecialtyController {
   }
 
   @Delete('funds/:id')
-  @RequirePermission('ap_setup', 'edit')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({
     summary: 'Deactivate A/P fund',
     description:
@@ -180,21 +180,21 @@ export class ApSpecialtyController {
   }
 
   @Post('suppliers')
-  @RequirePermission('ap_setup', 'create')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({ summary: 'Create A/P supplier' })
   createSupplier(@Body() dto: CreateApSupplierDto) {
     return this.ap.createSupplier(dto);
   }
 
   @Patch('suppliers/:id')
-  @RequirePermission('ap_setup', 'edit')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({ summary: 'Update A/P supplier' })
   updateSupplier(@Param('id') id: string, @Body() dto: UpdateApSupplierDto) {
     return this.ap.updateSupplier(id, dto);
   }
 
   @Delete('suppliers/:id')
-  @RequirePermission('ap_setup', 'edit')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({ summary: 'Deactivate A/P supplier' })
   deleteSupplier(@Param('id') id: string) {
     return this.ap.deleteSupplier(id);
@@ -208,7 +208,7 @@ export class ApSpecialtyController {
   }
 
   @Post('fx-rates')
-  @RequirePermission('ap_setup', 'edit')
+  @RequirePermission('ap_setup', 'manage_settings')
   @ApiOperation({ summary: 'Record a new KHR-per-USD FX rate' })
   createFxRate(
     @Body() dto: CreateApFxRateDto,

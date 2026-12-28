@@ -40,7 +40,7 @@ export class PayrollConfigController {
   }
 
   @Post('rules')
-  @RequirePermission('payroll', 'create')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Create salary rule' })
   createRule(@Body() dto: CreateSalaryRuleDto) {
     return this.payrollConfig.createRule(dto);
@@ -54,14 +54,14 @@ export class PayrollConfigController {
   }
 
   @Patch('rules/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Update salary rule' })
   updateRule(@Param('id') id: string, @Body() dto: UpdateSalaryRuleDto) {
     return this.payrollConfig.updateRule(id, dto);
   }
 
   @Delete('rules/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Delete salary rule' })
   deleteRule(@Param('id') id: string) {
     return this.payrollConfig.deleteRule(id);
@@ -75,7 +75,7 @@ export class PayrollConfigController {
   }
 
   @Post('structures')
-  @RequirePermission('payroll', 'create')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Create salary structure' })
   createStructure(@Body() dto: CreateSalaryStructureDto) {
     return this.payrollConfig.createStructure(dto);
@@ -89,7 +89,7 @@ export class PayrollConfigController {
   }
 
   @Patch('structures/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Update salary structure' })
   updateStructure(
     @Param('id') id: string,
@@ -99,7 +99,7 @@ export class PayrollConfigController {
   }
 
   @Delete('structures/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Delete salary structure' })
   deleteStructure(@Param('id') id: string) {
     return this.payrollConfig.deleteStructure(id);
@@ -113,7 +113,7 @@ export class PayrollConfigController {
   }
 
   @Patch('settings')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Patch payroll calculation settings' })
   patchSettings(@Body() dto: PatchPayrollConfigSettingsDto) {
     return this.payrollConfig.patchSettings(dto);
@@ -127,7 +127,7 @@ export class PayrollConfigController {
   }
 
   @Post('contribution-registers')
-  @RequirePermission('payroll', 'create')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Create contribution register' })
   createContributionRegister(@Body() dto: CreateContributionRegisterDto) {
     return this.payrollConfig.createContributionRegister(dto);
@@ -141,7 +141,7 @@ export class PayrollConfigController {
   }
 
   @Patch('contribution-registers/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Update contribution register' })
   updateContributionRegister(
     @Param('id') id: string,
@@ -151,7 +151,7 @@ export class PayrollConfigController {
   }
 
   @Delete('contribution-registers/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Delete contribution register' })
   deleteContributionRegister(@Param('id') id: string) {
     return this.payrollConfig.deleteContributionRegister(id);
@@ -165,7 +165,7 @@ export class PayrollConfigController {
   }
 
   @Post('contract-advantage-templates')
-  @RequirePermission('payroll', 'create')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Create contract advantage template' })
   createAdvantageTemplate(@Body() dto: CreateContractAdvantageTemplateDto) {
     return this.payrollConfig.createAdvantageTemplate(dto);
@@ -179,7 +179,7 @@ export class PayrollConfigController {
   }
 
   @Patch('contract-advantage-templates/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Update contract advantage template' })
   updateAdvantageTemplate(
     @Param('id') id: string,
@@ -189,7 +189,7 @@ export class PayrollConfigController {
   }
 
   @Delete('contract-advantage-templates/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Delete contract advantage template' })
   deleteAdvantageTemplate(@Param('id') id: string) {
     return this.payrollConfig.deleteAdvantageTemplate(id);
@@ -203,7 +203,7 @@ export class PayrollConfigController {
   }
 
   @Post('incentives')
-  @RequirePermission('payroll', 'create')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Create incentive award' })
   createIncentive(@Body() dto: CreateIncentiveAwardDto) {
     return this.payrollConfig.createIncentive(dto);
@@ -217,14 +217,14 @@ export class PayrollConfigController {
   }
 
   @Patch('incentives/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Update incentive award' })
   updateIncentive(@Param('id') id: string, @Body() dto: UpdateIncentiveAwardDto) {
     return this.payrollConfig.updateIncentive(id, dto);
   }
 
   @Delete('incentives/:id')
-  @RequirePermission('payroll', 'edit')
+  @RequirePermission('payroll', 'manage_settings')
   @ApiOperation({ summary: 'Delete incentive award' })
   deleteIncentive(@Param('id') id: string) {
     return this.payrollConfig.deleteIncentive(id);

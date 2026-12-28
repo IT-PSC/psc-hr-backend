@@ -41,6 +41,8 @@ model User {
   employee     Employee?  @relation(fields: [employeeId], references: [id])
   active       Boolean    @default(true)
   twoFactorEnabled Boolean @default(false)
+  twoFactorSecret  String?
+  twoFactorPendingSecret String?
   roles        UserRole[]
   notifications Notification[]
   notificationPreference NotificationPreference?
@@ -285,8 +287,11 @@ model PscPayrollRun {
   revision         Int              @default(1)
   notes            String?
   submittedAt      DateTime?
+  submittedById    String?
   approvedAt       DateTime?
+  approvedById     String?
   paidAt           DateTime?
+  paidById         String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   lines            PscPayrollLine[]
@@ -1735,6 +1740,8 @@ model PlatformSettings {
   maskPhoneByDefault           Boolean  @default(true)
   payroll                      Json?
   welcomeTemplate              Json?
+  /// Company Telegram destination set by HR Admin / System Admin
+  telegramChatId               String?
   updatedAt                    DateTime @updatedAt
 }
 

@@ -75,22 +75,46 @@ export class FilesService {
   private canViewRow(
     user: CurrentUser,
     payload: JwtPayload,
-    row: { employeeId: string | null; visibility: string; uploadedById: string },
+    row: {
+      employeeId: string | null;
+      visibility: string;
+      uploadedById: string;
+      docType: string;
+    },
   ) {
-    if (hasCompanyScope(user, 'documents', 'view')) return true;
+    // Generated exports stay requester-only. HR document edit does not open another user's export.
+    if (row.docType === 'export') {
+      return (
+        row.uploadedById === payload.sub && can(user, 'reports', 'export')
+      );
+    }
+
     const isOwnerEmployee =
-      row.employeeId &&
-      payload.employeeId &&
+      !!row.employeeId &&
+      !!payload.employeeId &&
       row.employeeId === payload.employeeId;
     const isUploader = row.uploadedById === payload.sub;
+    const hrOnly = row.visibility === 'hr_only';
+    const target = row.employeeId ? { employeeId: row.employeeId } : undefined;
+
+    // Own records stay visible to the linked employee, including HR-only files.
+    if (
+      isOwnerEmployee &&
+      can(user, 'documents', 'view', { employeeId: row.employeeId ?? undefined })
+    ) {
+      return true;
+    }
+
+    // Company document view does not open another person's HR-only file.
+    // Confidential files require documents:edit, matching HR classification access.
+    if (hrOnly) {
+      return can(user, 'documents', 'edit', target);
+    }
+
+    if (hasCompanyScope(user, 'documents', 'view')) return true;
+    if (row.employeeId && can(user, 'documents', 'view', target)) return true;
     if (isUploader) return true;
-    if (isOwnerEmployee && row.visibility === 'employee_visible') return true;
-    if (isOwnerEmployee && can(user, 'documents', 'view')) return true;
-    return (
-      can(user, 'documents', 'view') &&
-      !row.employeeId &&
-      row.visibility !== 'hr_only'
-    );
+    return can(user, 'documents', 'view') && !row.employeeId;
   }
 
   async list(payload: JwtPayload, employeeId?: string) {
@@ -227,6 +251,17 @@ export class FilesService {
     if (!existsSync(row.storagePath)) {
       throw new NotFoundException('File bytes missing on disk');
     }
+    if (row.docType === 'export') {
+      await this.prisma.auditLog.create({
+        data: {
+          module: 'reports',
+          action: 'export_download',
+          actorId: payload.employeeId ?? payload.sub,
+          targetId: row.id,
+          detail: row.originalName,
+        },
+      });
+    }
     return {
       stream: createReadStream(row.storagePath),
       mimeType: row.mimeType,
@@ -241,7 +276,15 @@ export class FilesService {
     if (!row) throw new NotFoundException('File not found');
     const user = this.toCurrentUser(payload);
     const isUploader = row.uploadedById === payload.sub;
-    if (!isUploader && !can(user, 'documents', 'delete') && !can(user, 'documents', 'edit')) {
+    if (row.docType === 'export') {
+      if (!isUploader || !can(user, 'reports', 'export')) {
+        throw new ForbiddenException('Cannot delete this export');
+      }
+    } else if (
+      !isUploader &&
+      !can(user, 'documents', 'delete') &&
+      !can(user, 'documents', 'edit')
+    ) {
       throw new ForbiddenException('Missing permission: documents:delete');
     }
     await this.prisma.storedFile.update({

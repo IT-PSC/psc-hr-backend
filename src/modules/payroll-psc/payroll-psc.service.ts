@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -54,8 +56,11 @@ export class PayrollPscService {
       revision: run.revision,
       notes: run.notes,
       submittedAt: run.submittedAt?.toISOString() ?? null,
+      submittedById: run.submittedById,
       approvedAt: run.approvedAt?.toISOString() ?? null,
+      approvedById: run.approvedById,
       paidAt: run.paidAt?.toISOString() ?? null,
+      paidById: run.paidById,
       createdAt: run.createdAt.toISOString(),
       updatedAt: run.updatedAt.toISOString(),
       lines,
@@ -89,6 +94,25 @@ export class PayrollPscService {
     return this.prisma.auditLog.create({
       data: { module: 'payroll', action, targetId: runId, actorId, detail },
     });
+  }
+
+  private async submitterId(run: { id: string; submittedById: string | null }) {
+    if (run.submittedById) return run.submittedById;
+    const log = await this.prisma.auditLog.findFirst({
+      where: { module: 'payroll', action: 'submit', targetId: run.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    return log?.actorId ?? null;
+  }
+
+  private denySameActor(
+    actorId: string | undefined,
+    otherId: string | null | undefined,
+    message: string,
+  ) {
+    if (actorId && otherId && actorId === otherId) {
+      throw new ForbiddenException(message);
+    }
   }
 
   async createDraft(dto: CreatePayrollRunDto, actorId?: string) {
@@ -135,6 +159,17 @@ export class PayrollPscService {
     }
     const totalAmount = this.sumNet(lines);
     const updated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.pscPayrollRun.updateMany({
+        where: { id: runId, status: { in: [...EDITABLE] } },
+        data: {
+          totalAmount,
+          revision: run.revision + 1,
+          status: run.status === 'returned' ? 'draft' : run.status,
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('Payroll run is no longer editable');
+      }
       await tx.pscPayrollLine.deleteMany({ where: { runId } });
       await tx.pscPayrollLine.createMany({
         data: lines.map((l) => ({
@@ -149,13 +184,8 @@ export class PayrollPscService {
           snapshot: (l.snapshot as Prisma.InputJsonValue) ?? undefined,
         })),
       });
-      return tx.pscPayrollRun.update({
+      return tx.pscPayrollRun.findUniqueOrThrow({
         where: { id: runId },
-        data: {
-          totalAmount,
-          revision: run.revision + 1,
-          status: run.status === 'returned' ? 'draft' : run.status,
-        },
         include: { lines: true },
       });
     });
@@ -175,12 +205,19 @@ export class PayrollPscService {
     if (run.lines.length === 0 && Number(run.totalAmount) <= 0) {
       throw new BadRequestException('Add lines or totalAmount before submit');
     }
-    const updated = await this.prisma.pscPayrollRun.update({
-      where: { id: runId },
+    const claimed = await this.prisma.pscPayrollRun.updateMany({
+      where: { id: runId, status: { in: [...SUBMITTABLE] } },
       data: {
         status: 'awaiting_md_approval',
         submittedAt: new Date(),
+        submittedById: actorId,
       },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Payroll run is no longer submittable');
+    }
+    const updated = await this.prisma.pscPayrollRun.findUniqueOrThrow({
+      where: { id: runId },
       include: { lines: true },
     });
     await this.audit('submit', runId, actorId, `${updated.periodYm} submitted for MD approval`);
@@ -196,13 +233,22 @@ export class PayrollPscService {
     if (run.status !== 'awaiting_md_approval' && run.status !== 'submitted') {
       throw new BadRequestException(`Cannot return from status ${run.status}`);
     }
-    const updated = await this.prisma.pscPayrollRun.update({
-      where: { id: runId },
+    const claimed = await this.prisma.pscPayrollRun.updateMany({
+      where: {
+        id: runId,
+        status: { in: ['awaiting_md_approval', 'submitted'] },
+      },
       data: {
         status: 'returned',
         notes: note ?? run.notes,
         revision: run.revision + 1,
       },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Payroll run is no longer awaiting approval');
+    }
+    const updated = await this.prisma.pscPayrollRun.findUniqueOrThrow({
+      where: { id: runId },
       include: { lines: true },
     });
     await this.audit('return', runId, actorId, note);
@@ -218,28 +264,37 @@ export class PayrollPscService {
     if (run.status === 'md_approved' || run.status === 'paid') {
       throw new BadRequestException(`Run already ${run.status}`);
     }
-    // Prefer awaiting_md_approval; draft/submitted kept for earlier thin clients
-    if (
-      !APPROVABLE.has(run.status) &&
-      run.status !== 'draft'
-    ) {
+    if (!APPROVABLE.has(run.status)) {
       throw new BadRequestException(
         `Run must be awaiting_md_approval (got ${run.status})`,
       );
     }
+
+    this.denySameActor(
+      actorId,
+      await this.submitterId(run),
+      'Submitter cannot MD-approve the same payroll run',
+    );
 
     const amount =
       run.lines.length > 0
         ? run.lines.reduce((s, l) => s + Number(l.netPay), 0)
         : Number(run.totalAmount);
 
-    const updated = await this.prisma.pscPayrollRun.update({
-      where: { id: runId },
+    const claimed = await this.prisma.pscPayrollRun.updateMany({
+      where: { id: runId, status: { in: [...APPROVABLE] } },
       data: {
         status: 'md_approved',
         approvedAt: new Date(),
+        approvedById: actorId,
         totalAmount: amount,
       },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Payroll run is no longer awaiting MD approval');
+    }
+    const updated = await this.prisma.pscPayrollRun.findUniqueOrThrow({
+      where: { id: runId },
       include: { lines: true },
     });
 
@@ -269,22 +324,45 @@ export class PayrollPscService {
     return { run: this.mapRun(updated), eventId };
   }
 
-  async markPaid(runId: string, actorId?: string) {
+  async markPaid(runId: string, actorId?: string, roles: string[] = []) {
+    if (!roles.includes('finance_manager')) {
+      throw new ForbiddenException('Only Finance can confirm payroll payment');
+    }
     const run = await this.prisma.pscPayrollRun.findUnique({
       where: { id: runId },
       include: { lines: true },
     });
     if (!run) throw new NotFoundException('Payroll run not found');
+    if (run.status === 'paid') {
+      throw new BadRequestException('Run already paid');
+    }
     if (run.status !== 'md_approved') {
       throw new BadRequestException('Only md_approved runs can be marked paid');
     }
-    const updated = await this.prisma.pscPayrollRun.update({
-      where: { id: runId },
+    this.denySameActor(
+      actorId,
+      run.approvedById,
+      'MD approver cannot confirm payroll payment',
+    );
+    this.denySameActor(
+      actorId,
+      await this.submitterId(run),
+      'Submitter cannot confirm payroll payment',
+    );
+    const claimed = await this.prisma.pscPayrollRun.updateMany({
+      where: { id: runId, status: 'md_approved' },
       data: {
         status: 'paid',
         settlementStatus: 'fully_paid',
         paidAt: new Date(),
+        paidById: actorId,
       },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Payroll run is no longer awaiting payment');
+    }
+    const updated = await this.prisma.pscPayrollRun.findUniqueOrThrow({
+      where: { id: runId },
       include: { lines: true },
     });
     await this.audit('mark_paid', runId, actorId, `${updated.periodYm}, total ${Number(updated.totalAmount)}`);

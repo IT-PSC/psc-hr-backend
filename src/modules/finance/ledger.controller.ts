@@ -102,14 +102,14 @@ export class LedgerJournalsController {
   }
 
   @Post(':id/post')
-  @RequirePermission('finance_ledger', 'approve')
+  @RequirePermission('finance_ledger', 'edit')
   @ApiOperation({ summary: 'Post journal when debit equals credit' })
   post(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.ledger.postJournal(id, user.employeeId ?? user.sub);
   }
 
   @Post(':id/reverse')
-  @RequirePermission('finance_ledger', 'approve')
+  @RequirePermission('finance_ledger', 'edit')
   @ApiOperation({ summary: 'Reverse a posted journal' })
   reverse(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.ledger.reverseJournal(id, user.employeeId ?? user.sub);

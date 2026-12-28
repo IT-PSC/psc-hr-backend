@@ -61,6 +61,13 @@ export class NotificationsController {
     return this.notifications.updateSettings(user, body);
   }
 
+  @Post('telegram/test')
+  @RequirePermission('notifications', 'edit')
+  @ApiOperation({ summary: 'Send a Telegram test message to my saved chat id' })
+  sendTelegramTest(@CurrentUser() user: JwtPayload) {
+    return this.notifications.sendTelegramTest(user);
+  }
+
   @Post('mark-all-read')
   @RequirePermission('notifications', 'edit')
   @ApiOperation({ summary: 'Mark all my notifications as read' })

@@ -1,7 +1,7 @@
-import { can } from './can';
+import { can, canViewSalary } from './can';
 import type { CurrentUser, PermissionTarget } from './types';
 
-/** True when the viewer may see personal/compensation fields for this employee. */
+/** True when the viewer may see personal identity fields for this employee. */
 export function canViewEmployeePrivateData(
   user: CurrentUser,
   targetEmployeeId: string,
@@ -36,4 +36,52 @@ export function toDirectoryEmployeeRecord<T extends Record<string, unknown>>(
     nssfNumber: null,
     lastWorkingDay: null,
   };
+}
+
+/** Directory redaction with compensation restored only for authorized salary viewers. */
+export function presentEmployeeRecord<T extends Record<string, unknown>>(
+  user: CurrentUser,
+  emp: T,
+  targetEmployeeId: string,
+  target?: PermissionTarget,
+): T {
+  if (canViewEmployeePrivateData(user, targetEmployeeId, target)) return emp;
+  const redacted = toDirectoryEmployeeRecord(emp);
+  if (!canViewSalary(user, targetEmployeeId)) return redacted;
+  return {
+    ...redacted,
+    baseSalary: emp.baseSalary,
+    allowances: emp.allowances,
+    deductions: emp.deductions,
+    bankAccount: emp.bankAccount,
+    bankName: emp.bankName,
+  };
+}
+
+const SENSITIVE_PROFILE_FIELDS = new Set([
+  'bankAccount',
+  'bankName',
+  'idNumber',
+  'nssfNumber',
+  'address',
+  'phone',
+  'gender',
+  'nationality',
+  'dateOfBirth',
+]);
+
+export function redactProfileChangeFields(
+  user: CurrentUser,
+  employeeId: string,
+  fields: unknown,
+  target?: PermissionTarget,
+): unknown {
+  if (canViewEmployeePrivateData(user, employeeId, target)) return fields;
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields as Record<string, unknown>)) {
+    if (SENSITIVE_PROFILE_FIELDS.has(key) || key.startsWith('emergency')) continue;
+    out[key] = value;
+  }
+  return out;
 }

@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { todayInPhnomPenh } from '../../common/dates';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { filterByScope, getScope } from '../../common/roles/can';
+import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { FinanceService } from '../finance/finance.service';
 import { money } from '../finance/money';
 import { HrMonthlyQueryDto, HrTrendsQueryDto } from './dto/reports.dto';
@@ -12,12 +14,44 @@ export class ReportsService {
     private readonly finance: FinanceService,
   ) {}
 
-  async hrSummary() {
+  private toCurrentUser(payload: JwtPayload): CurrentUser {
+    return {
+      employeeId: payload.employeeId ?? '',
+      roles: payload.roles ?? [],
+      departmentId: payload.departmentId,
+      teamIds: payload.teamIds,
+    };
+  }
+
+  private async scopedEmployeeIds(payload?: JwtPayload): Promise<string[] | null> {
+    if (!payload) return null;
+    const user = this.toCurrentUser(payload);
+    if (getScope(user, 'reports', 'view') === 'company') return null;
+    const employees = await this.prisma.employee.findMany({
+      select: { id: true, departmentId: true, managerId: true },
+    });
+    return filterByScope(
+      user,
+      'reports',
+      'view',
+      employees.map((row) => ({
+        employeeId: row.id,
+        departmentId: row.departmentId ?? undefined,
+        managerId: row.managerId,
+      })),
+    ).map((row) => row.employeeId);
+  }
+
+  async hrSummary(payload?: JwtPayload) {
     const today = todayInPhnomPenh();
+    const employeeIds = await this.scopedEmployeeIds(payload);
+    const employeeWhere = employeeIds ? { id: { in: employeeIds } } : undefined;
+    const relatedWhere = employeeIds ? { employeeId: { in: employeeIds } } : undefined;
     const [byStatus, departments, leave, attendance, contracts, probationOpen] =
       await Promise.all([
         this.prisma.employee.groupBy({
           by: ['status'],
+          where: employeeWhere,
           _count: { _all: true },
         }),
         this.prisma.department.findMany({
@@ -25,25 +59,32 @@ export class ReportsService {
             id: true,
             code: true,
             name: true,
-            _count: { select: { employees: true } },
+            employees: employeeIds
+              ? { where: { id: { in: employeeIds } }, select: { id: true } }
+              : { select: { id: true } },
           },
           orderBy: { code: 'asc' },
         }),
         this.prisma.leaveRequest.groupBy({
           by: ['status'],
+          where: relatedWhere,
           _count: { _all: true },
         }),
         this.prisma.attendanceDay.groupBy({
           by: ['status'],
-          where: { date: today },
+          where: { date: today, ...(relatedWhere ?? {}) },
           _count: { _all: true },
         }),
         this.prisma.employmentContract.groupBy({
           by: ['status'],
+          where: relatedWhere,
           _count: { _all: true },
         }),
         this.prisma.probationCase.count({
-          where: { status: { in: ['pending_eval', 'active', 'extended'] } },
+          where: {
+            status: { in: ['pending_eval', 'active', 'extended'] },
+            ...(relatedWhere ?? {}),
+          },
         }),
       ]);
 
@@ -55,7 +96,7 @@ export class ReportsService {
         id: department.id,
         code: department.code,
         name: department.name,
-        employees: department._count.employees,
+        employees: department.employees.length,
       })),
       leave: countMap(leave),
       attendanceToday: countMap(attendance),
@@ -101,31 +142,39 @@ export class ReportsService {
     };
   }
 
-  async hrMonthly(query: HrMonthlyQueryDto = {}) {
+  async hrMonthly(query: HrMonthlyQueryDto = {}, payload?: JwtPayload) {
     const today = todayInPhnomPenh();
     const [todayYear, todayMonth] = today.split('-').map((part) => Number(part));
-    return this.monthSnapshot(query.year ?? todayYear, query.month ?? todayMonth);
+    return this.monthSnapshot(
+      query.year ?? todayYear,
+      query.month ?? todayMonth,
+      payload,
+    );
   }
 
-  async hrTrends(query: HrTrendsQueryDto = {}) {
+  async hrTrends(query: HrTrendsQueryDto = {}, payload?: JwtPayload) {
     const months = query.months ?? 6;
     const today = todayInPhnomPenh();
     const [year, month] = today.split('-').map((part) => Number(part));
     const items = [];
     for (let offset = months - 1; offset >= 0; offset -= 1) {
       const shifted = shiftMonth(year, month, -offset);
-      items.push(await this.monthSnapshot(shifted.year, shifted.month));
+      items.push(await this.monthSnapshot(shifted.year, shifted.month, payload));
     }
     return { months, items };
   }
 
-  private async monthSnapshot(year: number, month: number) {
+  private async monthSnapshot(year: number, month: number, payload?: JwtPayload) {
     const bounds = monthBounds(year, month);
     const activeStatuses = ['active', 'probation', 'on_leave'];
+    const employeeIds = await this.scopedEmployeeIds(payload);
+    const idFilter = employeeIds ? { id: { in: employeeIds } } : {};
+    const relatedFilter = employeeIds ? { employeeId: { in: employeeIds } } : {};
     const [headcount, newHires, exits, attendance, leaves] = await Promise.all([
       this.prisma.employee.count({
         where: {
           AND: [
+            idFilter,
             { OR: [{ startDate: null }, { startDate: { lte: bounds.end } }] },
             {
               OR: [
@@ -137,14 +186,20 @@ export class ReportsService {
         },
       }),
       this.prisma.employee.count({
-        where: { startDate: { gte: bounds.start, lte: bounds.end } },
+        where: { ...idFilter, startDate: { gte: bounds.start, lte: bounds.end } },
       }),
       this.prisma.employee.count({
-        where: { lastWorkingDay: { gte: bounds.start, lte: bounds.end } },
+        where: {
+          ...idFilter,
+          lastWorkingDay: { gte: bounds.start, lte: bounds.end },
+        },
       }),
       this.prisma.attendanceDay.groupBy({
         by: ['status'],
-        where: { date: { gte: bounds.startStr, lte: bounds.endStr } },
+        where: {
+          date: { gte: bounds.startStr, lte: bounds.endStr },
+          ...relatedFilter,
+        },
         _count: { _all: true },
       }),
       this.prisma.leaveRequest.findMany({
@@ -152,6 +207,7 @@ export class ReportsService {
           status: 'approved',
           startDate: { lte: bounds.end },
           endDate: { gte: bounds.start },
+          ...relatedFilter,
         },
         select: { days: true },
       }),

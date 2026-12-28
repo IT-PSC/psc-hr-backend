@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -120,9 +121,15 @@ export class ArService {
     if (row.status !== 'draft') {
       throw new BadRequestException(`Cannot post from status ${row.status}`);
     }
-    const updated = await this.prisma.finInvoice.update({
-      where: { id },
+    const claimed = await this.prisma.finInvoice.updateMany({
+      where: { id, status: 'draft' },
       data: { status: 'posted' },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Invoice is no longer draft');
+    }
+    const updated = await this.prisma.finInvoice.findUniqueOrThrow({
+      where: { id },
       include: {
         customer: { select: { id: true, name: true } },
         receipts: true,
@@ -137,9 +144,15 @@ export class ArService {
     if (row.status === 'paid' || row.status === 'void') {
       throw new BadRequestException(`Cannot void from status ${row.status}`);
     }
-    const updated = await this.prisma.finInvoice.update({
-      where: { id },
+    const claimed = await this.prisma.finInvoice.updateMany({
+      where: { id, status: { notIn: ['paid', 'void'] } },
       data: { status: 'void' },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Invoice can no longer be voided');
+    }
+    const updated = await this.prisma.finInvoice.findUniqueOrThrow({
+      where: { id },
       include: {
         customer: { select: { id: true, name: true } },
         receipts: true,

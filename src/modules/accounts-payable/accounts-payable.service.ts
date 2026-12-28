@@ -153,17 +153,21 @@ export class AccountsPayableService {
     if (doc.status !== 'awaiting_checking') {
       throw new BadRequestException(`Cannot check from ${doc.status}`);
     }
-    return this.map(
-      await this.prisma.apDocument.update({
-        where: { id },
-        data: {
-          status: 'awaiting_approval',
-          checkerId,
-          checkedAt: new Date(),
-        },
-        include: { lines: true },
-      }),
-    );
+    if (checkerId && doc.preparerId && checkerId === doc.preparerId) {
+      throw new BadRequestException('Preparer cannot check their own request');
+    }
+    const claimed = await this.prisma.apDocument.updateMany({
+      where: { id, status: 'awaiting_checking' },
+      data: {
+        status: 'awaiting_approval',
+        checkerId,
+        checkedAt: new Date(),
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('A/P document is no longer awaiting checking');
+    }
+    return this.map(await this.require(id));
   }
 
   async returnDoc(id: string, reason?: string) {
@@ -210,24 +214,31 @@ export class AccountsPayableService {
     if (doc.status === 'approved' || doc.status === 'paid') {
       throw new BadRequestException(`Document already ${doc.status}`);
     }
-    // Prefer awaiting_approval; draft kept for earlier thin API clients
-    if (
-      doc.status !== 'awaiting_approval' &&
-      doc.status !== 'draft' &&
-      doc.status !== 'awaiting_checking'
-    ) {
+    if (doc.status !== 'awaiting_approval') {
       throw new BadRequestException(
         `Cannot approve from status ${doc.status}`,
       );
     }
+    if (actorId && doc.preparerId && actorId === doc.preparerId) {
+      throw new BadRequestException('Preparer cannot approve their own request');
+    }
+    if (actorId && doc.checkerId && actorId === doc.checkerId) {
+      throw new BadRequestException('Checker cannot approve the same request');
+    }
 
-    const updated = await this.prisma.apDocument.update({
-      where: { id: docId },
+    const claimed = await this.prisma.apDocument.updateMany({
+      where: { id: docId, status: 'awaiting_approval' },
       data: {
         status: 'approved',
         approvedAt: new Date(),
         approverId: actorId,
       },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('A/P document is no longer awaiting approval');
+    }
+    const updated = await this.prisma.apDocument.findUniqueOrThrow({
+      where: { id: docId },
       include: { lines: true },
     });
 
@@ -260,17 +271,18 @@ export class AccountsPayableService {
     if (doc.status !== 'approved') {
       throw new BadRequestException('Only approved documents can be paid');
     }
-    return this.map(
-      await this.prisma.apDocument.update({
-        where: { id },
-        data: {
-          status: 'paid',
-          settlementStatus: 'fully_paid',
-          openBalance: 0,
-        },
-        include: { lines: true },
-      }),
-    );
+    const claimed = await this.prisma.apDocument.updateMany({
+      where: { id, status: 'approved' },
+      data: {
+        status: 'paid',
+        settlementStatus: 'fully_paid',
+        openBalance: 0,
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('A/P document is no longer approved');
+    }
+    return this.map(await this.require(id));
   }
 
   // ── Payment ledger ────────────────────────────────────────────
@@ -387,32 +399,54 @@ export class AccountsPayableService {
           },
         });
 
-        await tx.apFund.update({
-          where: { id: dto.fundId },
-          data: {
-            balance: money(fund.balance) - money(dto.sourceAmount),
+        const fundClaim = await tx.apFund.updateMany({
+          where: {
+            id: dto.fundId,
+            active: true,
+            balance: { gte: money(dto.sourceAmount) },
           },
+          data: { balance: { decrement: money(dto.sourceAmount) } },
         });
+        if (fundClaim.count !== 1) {
+          throw new BadRequestException('Insufficient fund balance');
+        }
 
         const updatedDocs = [];
         for (const alloc of allocations) {
-          const doc = docs.find((d) => d.id === alloc.documentId)!;
-          const nextOpen = Math.max(
-            0,
-            Math.round((money(doc.openBalance) - alloc.amount) * 100) / 100,
-          );
+          const live = await tx.apDocument.findUnique({
+            where: { id: alloc.documentId },
+            include: { lines: true },
+          });
+          if (!live || live.status !== 'approved') {
+            throw new ConflictException('Allocation document is no longer approved');
+          }
+          const claimed = await tx.apDocument.updateMany({
+            where: {
+              id: live.id,
+              status: 'approved',
+              openBalance: { gte: alloc.amount },
+            },
+            data: { openBalance: { decrement: alloc.amount } },
+          });
+          if (claimed.count !== 1) {
+            throw new ConflictException(`Over-allocation on ${live.docNumber}`);
+          }
+          const fresh = await tx.apDocument.findUniqueOrThrow({
+            where: { id: live.id },
+            include: { lines: true },
+          });
+          const nextOpen = money(fresh.openBalance);
           const settlementStatus =
             nextOpen <= 0
               ? 'fully_paid'
-              : nextOpen < money(doc.amount)
+              : nextOpen < money(fresh.amount)
                 ? 'partially_paid'
                 : 'unpaid';
           const updated = await tx.apDocument.update({
-            where: { id: doc.id },
+            where: { id: fresh.id },
             data: {
-              openBalance: nextOpen,
               settlementStatus,
-              status: nextOpen <= 0 ? 'paid' : doc.status,
+              status: nextOpen <= 0 ? 'paid' : fresh.status,
             },
             include: { lines: true },
           });
@@ -447,14 +481,9 @@ export class AccountsPayableService {
     });
     if (!fund) throw new NotFoundException('Fund not found');
 
-    const docs = await this.prisma.apDocument.findMany({
-      where: { id: { in: allocations.map((a) => a.documentId) } },
-      include: { lines: true },
-    });
-
     const result = await this.prisma.$transaction(async (tx) => {
-      const payment = await tx.apPayment.update({
-        where: { id },
+      const claimed = await tx.apPayment.updateMany({
+        where: { id, reversed: false },
         data: {
           reversed: true,
           reverseReason: reason.trim(),
@@ -462,31 +491,37 @@ export class AccountsPayableService {
           reversedById: actorId,
         },
       });
+      if (claimed.count !== 1) {
+        throw new ConflictException('Payment already reversed');
+      }
+      const payment = await tx.apPayment.findUniqueOrThrow({ where: { id } });
 
       await tx.apFund.update({
         where: { id: pay.fundId },
-        data: {
-          balance: money(fund.balance) + money(pay.sourceAmount),
-        },
+        data: { balance: { increment: money(pay.sourceAmount) } },
       });
 
       const updatedDocs = [];
       for (const alloc of allocations) {
-        const doc = docs.find((d) => d.id === alloc.documentId);
+        const doc = await tx.apDocument.findUnique({
+          where: { id: alloc.documentId },
+          include: { lines: true },
+        });
         if (!doc) continue;
-        const nextOpen =
-          Math.round((money(doc.openBalance) + alloc.amount) * 100) / 100;
-        const capped = Math.min(nextOpen, money(doc.amount));
+        const nextOpen = Math.min(
+          money(doc.amount),
+          Math.round((money(doc.openBalance) + alloc.amount) * 100) / 100,
+        );
         const settlementStatus =
-          capped <= 0
+          nextOpen <= 0
             ? 'fully_paid'
-            : capped < money(doc.amount)
+            : nextOpen < money(doc.amount)
               ? 'partially_paid'
               : 'unpaid';
         const updated = await tx.apDocument.update({
           where: { id: doc.id },
           data: {
-            openBalance: capped,
+            openBalance: nextOpen,
             settlementStatus,
             status:
               doc.status === 'paid' && settlementStatus !== 'fully_paid'

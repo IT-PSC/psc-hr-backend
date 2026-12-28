@@ -14,7 +14,13 @@ import { Public } from '../../common/decorators/public.decorator';
 import type { JwtPayload } from '../../common/roles/types';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { RefreshDto, TwoFactorVerifyDto } from './dto/two-factor.dto';
+import {
+  RefreshDto,
+  TwoFactorConfirmDto,
+  TwoFactorConfirmEnrollDto,
+  TwoFactorEnrollDto,
+  TwoFactorVerifyDto,
+} from './dto/two-factor.dto';
 import {
   AuthUserDto,
   LoginChallengeDto,
@@ -34,7 +40,7 @@ export class AuthController {
     description:
       '**Public.** No JWT. `manager` and `employee` receive `accessToken` and `refreshToken`. ' +
       '`system_admin`, `hr`, and `finance_manager` receive `requires2FA: true` and a `challengeToken` ' +
-      'unless `deviceToken` matches a trusted device. Demo password `Password123!`. Demo OTP `123456`. ' +
+      'unless `deviceToken` matches a trusted device. Production rejects demo seed credentials and demo OTP. ' +
       'Example body: `{ "email": "employee@psc.local", "password": "Password123!" }`.',
   })
   @ApiOkResponse({
@@ -57,8 +63,8 @@ export class AuthController {
   @ApiOperation({
     summary: 'Complete login after a 2FA challenge (public)',
     description:
-      '**Public.** Exchange the `challengeToken` from login plus the 6-digit code for tokens. ' +
-      'Local demo code is `123456`. Set `rememberDevice: true` to receive a `deviceToken` valid for 30 days; ' +
+      '**Public.** Exchange the `challengeToken` from login plus the 6-digit authenticator code for tokens. ' +
+      'Local non-production environments may accept the demo OTP. Set `rememberDevice: true` to receive a `deviceToken` valid for 30 days; ' +
       'send that token on a later login to skip 2FA. ' +
       'Example: `{ "challengeToken": "<from login>", "code": "123456", "rememberDevice": true }`.',
   })
@@ -125,22 +131,40 @@ export class AuthController {
   @ApiBearerAuth()
   @Post('2fa/setup')
   @ApiOperation({
-    summary: 'Enable the demo 2FA flag',
+    summary: 'Start TOTP enrollment for the signed-in user',
     description:
-      '**Bearer required.** Sets `twoFactorEnabled` on the current account. ' +
-      'Until a real TOTP provider is wired, the verification code remains the demo value `123456`.',
-  })
-  @ApiOkResponse({
-    schema: {
-      example: {
-        ok: true,
-        message: '2FA enabled (demo OTP 123456 until TOTP is wired)',
-        demoCode: '123456',
-      },
-    },
+      '**Bearer required.** Creates a pending authenticator secret. Confirm with POST /auth/2fa/confirm.',
   })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
   setup2fa(@CurrentUser() user: JwtPayload) {
     return this.auth.setup2fa(user.sub);
+  }
+
+  @ApiBearerAuth()
+  @Post('2fa/confirm')
+  @ApiOperation({ summary: 'Confirm TOTP enrollment for the signed-in user' })
+  confirm2fa(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: TwoFactorConfirmDto,
+  ) {
+    return this.auth.confirm2fa(user.sub, dto.code);
+  }
+
+  @Public()
+  @Post('2fa/enroll')
+  @ApiOperation({
+    summary: 'Start TOTP enrollment during a login challenge',
+  })
+  enroll2fa(@Body() dto: TwoFactorEnrollDto) {
+    return this.auth.enroll2fa(dto.challengeToken);
+  }
+
+  @Public()
+  @Post('2fa/confirm-enroll')
+  @ApiOperation({
+    summary: 'Confirm TOTP enrollment and complete login',
+  })
+  confirmEnroll(@Body() dto: TwoFactorConfirmEnrollDto) {
+    return this.auth.confirmEnroll2fa(dto.challengeToken, dto.code);
   }
 }

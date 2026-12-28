@@ -64,7 +64,11 @@ export class UpdateNotificationSettingsDto {
   @IsObject()
   settings?: Record<string, unknown>;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      'Ignored. Telegram chat id is assigned by HR Admin / System Admin or TELEGRAM_DEFAULT_CHAT_ID.',
+    example: '1841150705',
+  })
   @IsOptional()
   @IsString()
   telegramChatId?: string | null;

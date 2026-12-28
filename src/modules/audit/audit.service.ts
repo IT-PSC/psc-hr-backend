@@ -24,7 +24,7 @@ export class AuditService {
       items,
       total,
       status: 'ok' as const,
-      message: items.length ? undefined : 'Audit log empty (stub-ready)',
+      message: items.length ? undefined : 'Audit log empty',
     };
   }
 

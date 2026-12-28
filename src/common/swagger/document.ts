@@ -42,17 +42,17 @@ Password: \`Password123!\`
 
 Only these **AppRole** values exist. There is no Super Admin, HR Staff, or Accountant role.
 
-- **system_admin** — Merges employee, manager, finance, and HR access, plus executive approvals (payroll and recruitment approve) and platform administration of users, roles, and settings.
-- **hr** — Company-wide people operations: employees, organization, time, leave, payroll preparation, workplace, compliance, and also finance and accounts payable. Does not administer users or roles.
-- **finance_manager** — Company finance and accounts payable (ledger through tax and AP specialty), with payroll and payslip visibility. Not a company HR administrator.
-- **manager** — Team lead on top of self-service: approve attendance, leave, overtime, and timesheets; edit roster and probation; view the company employee directory (read-only, like finance_manager), team calendar, and team reports. No finance or accounts-payable modules.
+- **system_admin** — System governance, assigned MD payroll/recruitment decisions, users, roles, settings, and audit. Personal modules stay own. Does not inherit HR, Manager, or Finance grants.
+- **hr** — Company-wide people operations: employees, organization, time, leave, payroll preparation/review, workplace, and compliance. No Finance, AP, users, roles, or audit trail.
+- **finance_manager** — Company finance and accounts payable, payroll payment confirmation, and payroll-required employee fields. Not a company HR administrator.
+- **manager** — Team lead on top of self-service: approve team attendance, leave, overtime, and timesheets; edit team roster and probation; view team reports. No finance or accounts-payable modules.
 - **employee** — Self-service at \`own\` scope: profile, attendance, leave, overtime, payslip, documents, training, helpdesk, workplace participation, and resignation. Also company calendar (public holidays).
 
 Scopes on each grant are \`own\`, \`team\`, \`department\`, or \`company\`. A wider scope includes the narrower ones.
 
 ## Permissions
 
-\`JwtAuthGuard\` requires a valid access token unless the handler is marked \`@Public()\`. \`PermissionsGuard\` reads \`@RequirePermission(module, action)\` and checks \`ROLE_PERMISSIONS\` (or database grants when they exist). Swagger documents that contract with \`x-required-permission\` and 401/403 responses. **The UI does not enforce permissions**; the guards do.
+\`JwtAuthGuard\` requires a valid access token unless the handler is marked \`@Public()\`. \`PermissionsGuard\` reads \`@RequirePermission(module, action)\` and checks the active role matrix: database grants when present, capped to the approved ceiling, otherwise \`ROLE_PERMISSIONS\`. Swagger documents that contract with \`x-required-permission\` and 401/403 responses. **The UI does not enforce permissions**; the guards do.
 
 Public operations are marked \`x-public: true\` (health and the login, 2FA verify, and refresh routes).
 `.trim();

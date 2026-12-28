@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Action, AppRole, Scope } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ROLE_PERMISSIONS } from '../../common/roles/matrix';
+import { PermissionSyncService } from '../../common/roles/permission-sync.service';
 import type {
   AppRole as RoleName,
   JwtPayload,
@@ -19,7 +20,10 @@ const ROLES: RoleName[] = [
 
 @Injectable()
 export class RbacService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly permissionSync: PermissionSyncService,
+  ) {}
 
   async listRoles() {
     const grouped = await this.prisma.permissionGrant.groupBy({
@@ -99,6 +103,7 @@ export class RbacService {
         },
       }),
     ]);
+    await this.permissionSync.refresh();
     return data.map((row) => this.toPermission(row));
   }
 

@@ -23,7 +23,8 @@ services:
     container_name: psc-hr-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      # Host 6380 — 6379 is often taken by other local Redis containers
+      - "6380:6379"
     volumes:
       - psc_hr_redis:/data
     healthcheck:

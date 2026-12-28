@@ -8,7 +8,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, filterByScope, getScope } from '../../common/roles/can';
+import { scopeRank } from '../../common/roles/matrix';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { ApprovalsService } from '../approvals/approvals.service';
 import {
@@ -99,7 +100,7 @@ export class LifecycleService {
 
   async listResignations(payload: JwtPayload) {
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'resignation', 'create') && !can(user, 'offboarding', 'view')) {
+    if (!can(user, 'resignation', 'view') && !can(user, 'offboarding', 'view')) {
       return { items: [] };
     }
     const rows = await this.prisma.resignationRequest.findMany({
@@ -107,11 +108,18 @@ export class LifecycleService {
       take: 200,
     });
     const mapped = rows.map((r) => this.mapResignation(r));
-    if (can(user, 'offboarding', 'view')) {
-      return { items: mapped };
-    }
+    const resignationScope = getScope(user, 'resignation', 'view');
+    const offboardingScope = getScope(user, 'offboarding', 'view');
+    const useOffboarding =
+      offboardingScope &&
+      (!resignationScope || scopeRank(offboardingScope) > scopeRank(resignationScope));
     return {
-      items: filterByScope(user, 'resignation', 'create', mapped),
+      items: filterByScope(
+        user,
+        useOffboarding ? 'offboarding' : 'resignation',
+        'view',
+        mapped,
+      ),
     };
   }
 
@@ -331,11 +339,22 @@ export class LifecycleService {
     dto: UpdateOffboardingTaskDto,
     payload: JwtPayload,
   ) {
-    const task = await this.prisma.offboardingTask.findUnique({ where: { id } });
+    const task = await this.prisma.offboardingTask.findUnique({
+      where: { id },
+      include: { case: true },
+    });
     if (!task) throw new NotFoundException('Offboarding task not found');
     const user = this.toCurrentUser(payload);
-    if (!can(user, 'offboarding', 'view') && !can(user, 'offboarding', 'edit')) {
-      throw new ForbiddenException('Missing permission: offboarding');
+    const target = { employeeId: task.case.employeeId };
+    const ownTask = task.case.employeeId === payload.employeeId;
+    if (
+      !ownTask &&
+      !can(user, 'offboarding', 'edit', target)
+    ) {
+      throw new ForbiddenException('Cannot update this offboarding task');
+    }
+    if (ownTask && !can(user, 'offboarding', 'view', target)) {
+      throw new ForbiddenException('Cannot update this offboarding task');
     }
     const updated = await this.prisma.offboardingTask.update({
       where: { id },

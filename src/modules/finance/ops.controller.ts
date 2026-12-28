@@ -56,7 +56,7 @@ export class CashierController {
   }
 
   @Post(':id/review')
-  @RequirePermission('finance_cashier', 'approve')
+  @RequirePermission('finance_cashier', 'edit')
   @ApiOperation({ summary: 'Review a closed shift' })
   review(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.cashier.reviewShift(id, user.employeeId ?? user.sub);
@@ -91,7 +91,7 @@ export class CollectionBatchesController {
   }
 
   @Post(':id/confirm')
-  @RequirePermission('finance_collections', 'approve')
+  @RequirePermission('finance_collections', 'edit')
   @ApiOperation({ summary: 'Confirm collection batch' })
   confirm(
     @Param('id') id: string,
@@ -245,7 +245,7 @@ export class TaxController {
   }
 
   @Post(':id/remit')
-  @RequirePermission('finance_tax', 'approve')
+  @RequirePermission('finance_tax', 'edit')
   @ApiOperation({ summary: 'Reduce outstanding tax by a remittance' })
   remit(@Param('id') id: string, @Body() dto: RemitTaxDto) {
     return this.tax.remit(id, dto);
@@ -266,7 +266,7 @@ export class FinanceSetupController {
   }
 
   @Patch()
-  @RequirePermission('finance_setup', 'edit')
+  @RequirePermission('finance_setup', 'manage_settings')
   @ApiOperation({ summary: 'Update finance setup' })
   update(@Body() dto: UpdateSetupDto) {
     return this.setup.updateSetup(dto);
@@ -287,14 +287,14 @@ export class CloseChecklistController {
   }
 
   @Post()
-  @RequirePermission('finance_setup', 'create')
+  @RequirePermission('finance_setup', 'manage_settings')
   @ApiOperation({ summary: 'Add a close-checklist item' })
   create(@Body() dto: CreateCloseItemDto) {
     return this.setup.createChecklistItem(dto);
   }
 
   @Patch(':id')
-  @RequirePermission('finance_setup', 'edit')
+  @RequirePermission('finance_setup', 'manage_settings')
   @ApiOperation({ summary: 'Update a close-checklist item' })
   update(@Param('id') id: string, @Body() dto: UpdateCloseItemDto) {
     return this.setup.updateChecklistItem(id, dto);

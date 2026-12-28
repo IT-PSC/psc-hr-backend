@@ -29,7 +29,7 @@ export class FinanceController {
   }
 
   @Post('payroll-postings/:id/post')
-  @RequirePermission('finance_payroll', 'approve')
+  @RequirePermission('finance_payroll', 'edit')
   @ApiOperation({ summary: 'Post draft payroll posting' })
   postPayroll(
     @Param('id') id: string,
@@ -53,7 +53,7 @@ export class FinanceController {
   }
 
   @Post('ap-payment-proposals/:id/post')
-  @RequirePermission('finance_payments', 'approve')
+  @RequirePermission('finance_payments', 'edit')
   @ApiOperation({ summary: 'Post draft AP payment proposal' })
   postAp(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.finance.postApProposal(id, user.employeeId ?? user.sub);

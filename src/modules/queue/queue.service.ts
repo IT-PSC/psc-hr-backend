@@ -3,6 +3,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { ExportService } from './export.service';
 import {
   QUEUE_EXPORTS,
   QUEUE_PUNCH_REMINDERS,
@@ -22,6 +23,8 @@ export class QueueService {
     @Optional()
     @InjectQueue(QUEUE_EXPORTS)
     private readonly exportsQ?: Queue,
+    @Optional()
+    private readonly exports?: ExportService,
   ) {}
 
   private async recordJob(input: {
@@ -51,8 +54,9 @@ export class QueueService {
   async enqueuePunchReminder(
     employeeId: string,
     kind: 'check_in' | 'check_out',
+    extra?: { date?: string; reminderKey?: string },
   ) {
-    const payload = { employeeId, kind };
+    const payload = { employeeId, kind, ...extra };
     if (!this.punchQ) {
       const run = await this.recordJob({
         queue: QUEUE_PUNCH_REMINDERS,
@@ -118,16 +122,51 @@ export class QueueService {
   ) {
     const payload = { type, requestedBy, filters };
     if (!this.exportsQ) {
-      const run = await this.recordJob({
-        queue: QUEUE_EXPORTS,
-        jobName: 'export',
-        status: 'skipped',
-        payload: payload as Prisma.InputJsonValue,
-        requestedBy,
-        error: 'redis-disabled',
-        finishedAt: new Date(),
-      });
-      return { id: run.id, status: 'skipped', reason: 'redis-disabled' };
+      if (!this.exports) {
+        const run = await this.recordJob({
+          queue: QUEUE_EXPORTS,
+          jobName: 'export',
+          status: 'failed',
+          payload: payload as Prisma.InputJsonValue,
+          requestedBy,
+          error: 'export-service-unavailable',
+          finishedAt: new Date(),
+        });
+        return { id: run.id, status: 'failed', reason: 'export-service-unavailable' };
+      }
+      try {
+        const result = await this.exports.run({ type, requestedBy, filters });
+        const run = await this.recordJob({
+          queue: QUEUE_EXPORTS,
+          jobName: 'export',
+          status: 'completed',
+          payload: payload as Prisma.InputJsonValue,
+          requestedBy,
+          finishedAt: new Date(),
+        });
+        await this.prisma.jobRun.update({
+          where: { id: run.id },
+          data: { result: result as Prisma.InputJsonValue },
+        });
+        return {
+          id: run.id,
+          status: 'completed',
+          fileId: result.fileId,
+          fileName: result.fileName,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const run = await this.recordJob({
+          queue: QUEUE_EXPORTS,
+          jobName: 'export',
+          status: 'failed',
+          payload: payload as Prisma.InputJsonValue,
+          requestedBy,
+          error: msg,
+          finishedAt: new Date(),
+        });
+        throw err;
+      }
     }
     const job = await this.exportsQ.add('export', payload, {
       removeOnComplete: 50,
@@ -147,9 +186,10 @@ export class QueueService {
     bullJobId: string,
     status: 'active' | 'completed' | 'failed',
     patch?: { result?: Prisma.InputJsonValue; error?: string },
+    queue?: string,
   ) {
     const existing = await this.prisma.jobRun.findFirst({
-      where: { bullJobId },
+      where: { bullJobId, ...(queue ? { queue } : {}) },
       orderBy: { createdAt: 'desc' },
     });
     if (!existing) return null;

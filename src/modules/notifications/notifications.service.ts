@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -7,6 +8,12 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { can, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
+import {
+  resolveTelegramBotUsername,
+  telegramStartUrl,
+} from './telegram-bot';
+import { resolveTelegramChatId } from './telegram-chat';
+import { sendTelegramMessage } from './telegram-send';
 
 export const DEFAULT_NOTIFICATION_SETTINGS = {
   contractExpiring: { id: 'contractExpiring', enabled: true, daysBefore: 30 },
@@ -190,14 +197,33 @@ export class NotificationsService {
     return { updated: result.count };
   }
 
+  async resolveAssignedTelegramChat() {
+    const platform = await this.prisma.platformSettings.findUnique({
+      where: { id: 'default' },
+      select: { telegramChatId: true },
+    });
+    return resolveTelegramChatId(
+      platform?.telegramChatId,
+      process.env.TELEGRAM_DEFAULT_CHAT_ID,
+    );
+  }
+
   async getSettings(payload: JwtPayload) {
     const pref = await this.prisma.notificationPreference.findUnique({
       where: { userId: payload.sub },
     });
+    const assigned = await this.resolveAssignedTelegramChat();
+    const botUsername = await resolveTelegramBotUsername(
+      process.env.TELEGRAM_BOT_TOKEN,
+      process.env.TELEGRAM_BOT_USERNAME,
+    );
     return {
       settings: (pref?.settings as object) ?? DEFAULT_NOTIFICATION_SETTINGS,
-      telegramChatId: pref?.telegramChatId ?? null,
+      telegramChatId: assigned.chatId,
+      telegramChatIdSource: assigned.source,
       telegramEnabled: pref?.telegramEnabled ?? false,
+      telegramBotUsername: botUsername,
+      telegramStartUrl: telegramStartUrl(botUsername),
     };
   }
 
@@ -223,30 +249,46 @@ export class NotificationsService {
       body.settings ??
       (existing?.settings as object) ??
       DEFAULT_NOTIFICATION_SETTINGS;
+    if (body.telegramChatId !== undefined) {
+      throw new ForbiddenException(
+        'Telegram chat id is assigned by HR Admin or System Admin',
+      );
+    }
+    const assigned = await this.resolveAssignedTelegramChat();
+    if (body.telegramEnabled && !assigned.chatId) {
+      throw new BadRequestException(
+        'HR Admin or System Admin must set a Telegram chat id, or TELEGRAM_DEFAULT_CHAT_ID must be configured',
+      );
+    }
     const pref = await this.prisma.notificationPreference.upsert({
       where: { userId: payload.sub },
       create: {
         userId: payload.sub,
         settings: settings as Prisma.InputJsonValue,
-        telegramChatId: body.telegramChatId ?? null,
+        telegramChatId: assigned.chatId,
         telegramEnabled: body.telegramEnabled ?? false,
       },
       update: {
         ...(body.settings !== undefined
           ? { settings: body.settings as Prisma.InputJsonValue }
           : {}),
-        ...(body.telegramChatId !== undefined
-          ? { telegramChatId: body.telegramChatId }
-          : {}),
         ...(body.telegramEnabled !== undefined
           ? { telegramEnabled: body.telegramEnabled }
           : {}),
+        telegramChatId: assigned.chatId,
       },
     });
+    const botUsername = await resolveTelegramBotUsername(
+      process.env.TELEGRAM_BOT_TOKEN,
+      process.env.TELEGRAM_BOT_USERNAME,
+    );
     return {
       settings: pref.settings as object,
-      telegramChatId: pref.telegramChatId,
+      telegramChatId: assigned.chatId,
+      telegramChatIdSource: assigned.source,
       telegramEnabled: pref.telegramEnabled,
+      telegramBotUsername: botUsername,
+      telegramStartUrl: telegramStartUrl(botUsername),
     };
   }
 
@@ -254,7 +296,37 @@ export class NotificationsService {
     const pref = await this.prisma.notificationPreference.findUnique({
       where: { userId },
     });
-    if (!pref?.telegramEnabled || !pref.telegramChatId) return null;
-    return pref.telegramChatId;
+    if (!pref?.telegramEnabled) return null;
+    const assigned = await this.resolveAssignedTelegramChat();
+    return assigned.chatId;
+  }
+
+  async sendTelegramTest(payload: JwtPayload) {
+    const user = this.toCurrentUser(payload);
+    if (
+      !can(user, 'notifications', 'edit') &&
+      !can(user, 'notifications', 'manage_settings')
+    ) {
+      throw new ForbiddenException('Missing permission: notifications:edit');
+    }
+    const chatId = await this.getTelegramTarget(payload.sub);
+    if (!chatId) {
+      throw new BadRequestException(
+        'Enable Telegram after HR Admin or System Admin has assigned a chat id',
+      );
+    }
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!token) {
+      throw new BadRequestException('Telegram bot token is not configured');
+    }
+    const sent = await sendTelegramMessage(
+      token,
+      chatId,
+      'PSC HRM: Telegram punch reminders are connected.',
+    );
+    if (!sent.ok) {
+      throw new BadRequestException(sent.error);
+    }
+    return { ok: true, chatId };
   }
 }

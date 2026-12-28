@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -149,14 +150,18 @@ export class FinanceService {
     if (row.status !== 'draft') {
       throw new BadRequestException(`Cannot post from status ${row.status}`);
     }
-    return this.prisma.finPayrollPosting.update({
-      where: { id },
+    const claimed = await this.prisma.finPayrollPosting.updateMany({
+      where: { id, status: 'draft' },
       data: {
         status: 'posted',
         postedAt: new Date(),
         postedById: actorId,
       },
     });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Payroll posting is no longer draft');
+    }
+    return this.prisma.finPayrollPosting.findUniqueOrThrow({ where: { id } });
   }
 
   async voidPayrollPosting(id: string) {
@@ -167,10 +172,17 @@ export class FinanceService {
     if (row.status === 'void') {
       throw new BadRequestException('Already void');
     }
-    return this.prisma.finPayrollPosting.update({
-      where: { id },
+    if (row.status !== 'draft') {
+      throw new BadRequestException('Posted payroll records cannot be voided');
+    }
+    const claimed = await this.prisma.finPayrollPosting.updateMany({
+      where: { id, status: 'draft' },
       data: { status: 'void' },
     });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Payroll posting is no longer draft');
+    }
+    return this.prisma.finPayrollPosting.findUniqueOrThrow({ where: { id } });
   }
 
   async postApProposal(id: string, actorId?: string) {
@@ -181,14 +193,18 @@ export class FinanceService {
     if (row.status !== 'draft') {
       throw new BadRequestException(`Cannot post from status ${row.status}`);
     }
-    return this.prisma.finApPaymentProposal.update({
-      where: { id },
+    const claimed = await this.prisma.finApPaymentProposal.updateMany({
+      where: { id, status: 'draft' },
       data: {
         status: 'posted',
         postedAt: new Date(),
         postedById: actorId,
       },
     });
+    if (claimed.count !== 1) {
+      throw new ConflictException('AP payment proposal is no longer draft');
+    }
+    return this.prisma.finApPaymentProposal.findUniqueOrThrow({ where: { id } });
   }
 
   async markApProposalPaid(id: string) {
@@ -196,16 +212,20 @@ export class FinanceService {
       where: { id },
     });
     if (!row) throw new NotFoundException('AP payment proposal not found');
-    if (row.status !== 'posted' && row.status !== 'draft') {
+    if (row.status !== 'posted') {
       throw new BadRequestException(`Cannot mark paid from ${row.status}`);
     }
-    return this.prisma.finApPaymentProposal.update({
-      where: { id },
+    const claimed = await this.prisma.finApPaymentProposal.updateMany({
+      where: { id, status: 'posted' },
       data: {
         status: 'paid',
         paidAt: new Date(),
         postedAt: row.postedAt ?? new Date(),
       },
     });
+    if (claimed.count !== 1) {
+      throw new ConflictException('AP payment proposal is no longer posted');
+    }
+    return this.prisma.finApPaymentProposal.findUniqueOrThrow({ where: { id } });
   }
 }

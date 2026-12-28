@@ -9,10 +9,7 @@ import { AppRole, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { can, filterByScope } from '../../common/roles/can';
-import {
-  canViewEmployeePrivateData,
-  toDirectoryEmployeeRecord,
-} from '../../common/roles/employee-directory-privacy';
+import { presentEmployeeRecord } from '../../common/roles/employee-directory-privacy';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { CreateEmployeeDto } from './dto/employee.dto';
 import { UpdateEmployeeDto } from './dto/employee.dto';
@@ -131,8 +128,12 @@ export class EmployeesService {
       departmentId: row.departmentId ?? undefined,
       managerId: row.managerId,
     };
-    if (canViewEmployeePrivateData(user, row.id, target)) return row;
-    return toDirectoryEmployeeRecord(row as Record<string, unknown>) as typeof row;
+    return presentEmployeeRecord(
+      user,
+      row as Record<string, unknown>,
+      row.id,
+      target,
+    ) as typeof row;
   }
 
   async findAll(payload: JwtPayload) {
@@ -145,10 +146,9 @@ export class EmployeesService {
       orderBy: { employeeCode: 'asc' },
     });
     const mapped = rows.map((e) => this.mapRow(e));
-    return filterByScope(user, 'employees', 'view', mapped).map((row) => ({
-      ...this.presentEmployee(user, row),
-      phone: row.phone,
-    }));
+    return filterByScope(user, 'employees', 'view', mapped).map((row) =>
+      this.presentEmployee(user, row),
+    );
   }
 
   async findOne(id: string, payload: JwtPayload) {
@@ -206,7 +206,7 @@ export class EmployeesService {
             : `Created ${emp.employeeCode}`,
         },
       });
-      return this.mapRow(emp);
+      return this.presentEmployee(user, this.mapRow(emp));
     } catch (e) {
       this.rethrowUnique(e);
       throw e;
@@ -245,7 +245,7 @@ export class EmployeesService {
           detail: `Created related user for ${emp.employeeCode}`,
         },
       });
-      return this.mapRow(updated);
+      return this.presentEmployee(actor, this.mapRow(updated));
     } catch (e) {
       this.rethrowUnique(e);
       throw e;
@@ -311,7 +311,7 @@ export class EmployeesService {
           detail: `Updated related user for ${emp.employeeCode}`,
         },
       });
-      return this.mapRow(updated);
+      return this.presentEmployee(actor, this.mapRow(updated));
     } catch (e) {
       this.rethrowUnique(e);
       throw e;
@@ -365,7 +365,7 @@ export class EmployeesService {
           detail: `Linked related user ${existingUser.email} to ${emp.employeeCode}`,
         },
       });
-      return this.mapRow(updated);
+      return this.presentEmployee(actor, this.mapRow(updated));
     } catch (e) {
       this.rethrowUnique(e);
       throw e;
@@ -402,7 +402,7 @@ export class EmployeesService {
         detail: `Unlinked related user from ${emp.employeeCode}`,
       },
     });
-    return this.mapRow(updated);
+    return this.presentEmployee(actor, this.mapRow(updated));
   }
 
   private async createUserForEmployee(
@@ -452,7 +452,7 @@ export class EmployeesService {
           detail: `Updated ${emp.employeeCode}`,
         },
       });
-      return this.mapRow(emp);
+      return this.presentEmployee(user, this.mapRow(emp));
     } catch (e) {
       this.rethrowUnique(e);
       throw e;
@@ -487,7 +487,7 @@ export class EmployeesService {
         detail: `Soft-deactivated ${emp.employeeCode}`,
       },
     });
-    return this.mapRow(emp);
+    return this.presentEmployee(user, this.mapRow(emp));
   }
 
   private toCreateData(dto: CreateEmployeeDto): Prisma.EmployeeCreateInput {

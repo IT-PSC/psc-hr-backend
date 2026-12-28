@@ -1,18 +1,19 @@
 import { BullModule } from '@nestjs/bullmq';
 import { DynamicModule, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { PrismaService } from '../../common/prisma/prisma.service';
 import { ExportsProcessor } from '../../workers/processors/exports.processor';
 import { PunchRemindersProcessor } from '../../workers/processors/punch-reminders.processor';
 import { TelegramProcessor } from '../../workers/processors/telegram.processor';
 import { FilesModule } from '../files/files.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { ExportService } from './export.service';
 import {
   QUEUE_EXPORTS,
   QUEUE_PUNCH_REMINDERS,
   QUEUE_TELEGRAM,
 } from './queue.constants';
 import { QueueController } from './queue.controller';
+import { PunchReminderScheduler } from './punch-reminder.scheduler';
 import { QueueService } from './queue.service';
 
 @Module({})
@@ -24,13 +25,7 @@ export class QueueModule {
       return {
         module: QueueModule,
         imports: [NotificationsModule, FilesModule],
-        providers: [
-          {
-            provide: QueueService,
-            useFactory: (prisma: PrismaService) => new QueueService(prisma),
-            inject: [PrismaService],
-          },
-        ],
+        providers: [ExportService, QueueService],
         controllers: [QueueController],
         exports: [QueueService],
       };
@@ -61,8 +56,10 @@ export class QueueModule {
       ],
       controllers: [QueueController],
       providers: [
+        ExportService,
         QueueService,
         PunchRemindersProcessor,
+        PunchReminderScheduler,
         TelegramProcessor,
         ExportsProcessor,
       ],

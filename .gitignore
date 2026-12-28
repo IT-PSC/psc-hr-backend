@@ -45,6 +45,10 @@ prisma/*.db-journal
 uploads/
 !uploads/.gitkeep
 
+# Database dumps
+backups/
+offhost-backups/
+
 # Misc
 *.pem
 .turbo/

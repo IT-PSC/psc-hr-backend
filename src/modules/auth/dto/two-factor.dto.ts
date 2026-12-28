@@ -12,7 +12,7 @@ export class TwoFactorVerifyDto {
 
   @ApiProperty({
     example: '123456',
-    description: 'Demo OTP for local seed. Privileged roles use this until TOTP is wired.',
+    description: 'Authenticator TOTP code. Local non-production environments may still accept the demo OTP.',
   })
   @IsString()
   @Length(6, 6)
@@ -25,6 +25,30 @@ export class TwoFactorVerifyDto {
   @IsOptional()
   @IsBoolean()
   rememberDevice?: boolean;
+}
+
+export class TwoFactorConfirmDto {
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @Length(6, 6)
+  code!: string;
+}
+
+export class TwoFactorEnrollDto {
+  @ApiProperty()
+  @IsString()
+  challengeToken!: string;
+}
+
+export class TwoFactorConfirmEnrollDto {
+  @ApiProperty()
+  @IsString()
+  challengeToken!: string;
+
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @Length(6, 6)
+  code!: string;
 }
 
 export class RefreshDto {

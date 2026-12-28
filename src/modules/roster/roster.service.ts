@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -146,8 +145,13 @@ export class RosterService {
       where: { id: periodId },
     });
     if (!period) throw new NotFoundException('Roster period not found');
-    if (period.status === 'published') {
-      throw new BadRequestException('Cannot edit published roster');
+    if (
+      period.status === 'published' &&
+      getScope(user, 'roster', 'edit') !== 'company'
+    ) {
+      throw new ForbiddenException(
+        'Company-wide roster edit access is required for published rosters',
+      );
     }
     if (!dto.cells?.length) return { upserted: 0 };
     if (

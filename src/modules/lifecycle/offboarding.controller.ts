@@ -31,7 +31,7 @@ export class OffboardingController {
   }
 
   @Post('cases')
-  @RequirePermission('offboarding', 'edit')
+  @RequirePermission('offboarding', 'create')
   @ApiOperation({ summary: 'Manually start offboarding case' })
   start(@Body() dto: StartOffboardingDto, @CurrentUser() user: JwtPayload) {
     return this.lifecycle.startOffboarding(dto, user);

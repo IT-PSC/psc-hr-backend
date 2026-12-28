@@ -1,6 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { isTelegramChatId } from '../notifications/telegram-send';
+import { resolveTelegramChatId } from '../notifications/telegram-chat';
 import {
   CreateLetterTemplateDto,
   CreateOfficeLocationDto,
@@ -49,7 +55,20 @@ export class SettingsService {
       maskPhoneByDefault: row.maskPhoneByDefault,
       payroll: row.payroll,
       welcomeTemplate: row.welcomeTemplate,
+      telegramChatId: row.telegramChatId,
+      ...this.telegramChatView(row.telegramChatId),
       updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private telegramChatView(adminChatId: string | null) {
+    const resolved = resolveTelegramChatId(
+      adminChatId,
+      process.env.TELEGRAM_DEFAULT_CHAT_ID,
+    );
+    return {
+      telegramChatIdResolved: resolved.chatId,
+      telegramChatIdSource: resolved.source,
     };
   }
 
@@ -91,6 +110,15 @@ export class SettingsService {
     }
     if (dto.welcomeTemplate !== undefined) {
       data.welcomeTemplate = dto.welcomeTemplate as Prisma.InputJsonValue;
+    }
+    if (dto.telegramChatId !== undefined) {
+      const next = dto.telegramChatId?.trim() || null;
+      if (next && !isTelegramChatId(next)) {
+        throw new BadRequestException(
+          'telegramChatId must be the numeric chat id from the Telegram bot',
+        );
+      }
+      data.telegramChatId = next;
     }
     const row = await this.prisma.platformSettings.update({
       where: { id: PLATFORM_ID },

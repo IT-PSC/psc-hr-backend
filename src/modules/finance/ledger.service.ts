@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -153,13 +154,19 @@ export class LedgerService {
     }
     this.assertBalanced(row.lines);
     await this.assertPeriodOpen(row.businessDate);
-    const updated = await this.prisma.finJournal.update({
-      where: { id },
+    const claimed = await this.prisma.finJournal.updateMany({
+      where: { id, status: 'draft' },
       data: {
         status: 'posted',
         postedAt: new Date(),
         postedById: actorId,
       },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Journal is no longer draft');
+    }
+    const updated = await this.prisma.finJournal.findUniqueOrThrow({
+      where: { id },
       include: { lines: true },
     });
     return this.mapJournal(updated);
@@ -176,6 +183,13 @@ export class LedgerService {
     }
     await this.assertPeriodOpen(row.businessDate);
     const reversal = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.finJournal.updateMany({
+        where: { id: row.id, status: 'posted' },
+        data: { status: 'reversed' },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('Journal is no longer posted');
+      }
       const created = await tx.finJournal.create({
         data: {
           businessDate: row.businessDate,
@@ -197,10 +211,6 @@ export class LedgerService {
           },
         },
         include: { lines: true },
-      });
-      await tx.finJournal.update({
-        where: { id: row.id },
-        data: { status: 'reversed' },
       });
       return created;
     });

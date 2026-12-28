@@ -177,7 +177,7 @@ export class ContractsService {
         status: 'draft',
       },
     });
-    return this.map(row);
+    return this.present(user, row);
   }
 
   async update(id: string, dto: UpdateContractDto, payload: JwtPayload) {
@@ -189,6 +189,9 @@ export class ContractsService {
       where: { id },
     });
     if (!existing) throw new NotFoundException('Contract not found');
+    if (existing.status === 'archived') {
+      throw new ForbiddenException('Archived contracts cannot be edited');
+    }
     const data: Prisma.EmploymentContractUpdateInput = {
       title: dto.title,
       contractType: dto.contractType,
@@ -231,7 +234,7 @@ export class ContractsService {
       where: { id },
       data,
     });
-    return this.map(row);
+    return this.present(user, row);
   }
 
   async renew(id: string, payload: JwtPayload, endDate?: string) {
@@ -262,7 +265,7 @@ export class ContractsService {
         },
       });
     });
-    return this.map(row);
+    return this.present(user, row);
   }
 
   async archive(id: string, payload: JwtPayload) {

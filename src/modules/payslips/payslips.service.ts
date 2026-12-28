@@ -23,9 +23,7 @@ export class PayslipsService {
   }
 
   private canViewUnpublished(user: CurrentUser) {
-    return user.roles.some(
-      (role) => role === 'hr' || role === 'system_admin' || role === 'finance_manager',
-    );
+    return can(user, 'payroll', 'view');
   }
 
   private map(row: {
@@ -101,6 +99,19 @@ export class PayslipsService {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'payroll', 'edit') && !can(user, 'payroll', 'create')) {
       throw new ForbiddenException('Missing permission: payroll:edit');
+    }
+    const existing = await this.prisma.payslip.findUnique({
+      where: {
+        employeeId_month: { employeeId: dto.employeeId, month: dto.month },
+      },
+    });
+    if (
+      existing &&
+      (existing.published ||
+        existing.status === 'paid' ||
+        existing.status === 'published')
+    ) {
+      throw new ForbiddenException('Published or paid payslips cannot be edited');
     }
     const base = dto.baseSalary ?? 0;
     const allowances = dto.allowances ?? 0;

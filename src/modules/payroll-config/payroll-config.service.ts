@@ -696,6 +696,9 @@ export class PayrollConfigService {
       where: { id },
     });
     if (!existing) throw new NotFoundException('Salary increase request not found');
+    if (existing.status === 'applied') {
+      throw new BadRequestException('Applied salary increases cannot be edited');
+    }
     if (dto.employeeId) await this.assertEmployee(dto.employeeId);
     const current = dto.currentSalary ?? Number(existing.currentSalary);
     const proposed = dto.proposedSalary ?? Number(existing.proposedSalary);
@@ -727,7 +730,10 @@ export class PayrollConfigService {
       where: { id },
     });
     if (!existing) throw new NotFoundException('Salary increase request not found');
-    if (existing.status !== 'approved' && existing.status !== 'applied') {
+    if (existing.status === 'applied') {
+      throw new BadRequestException('Salary increase already applied');
+    }
+    if (existing.status !== 'approved') {
       throw new BadRequestException(
         'Salary increase can be applied only when status is approved',
       );

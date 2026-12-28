@@ -2,7 +2,8 @@ import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
-import type { JwtPayload } from '../../common/roles/types';
+import { getScope } from '../../common/roles/can';
+import type { CurrentUser as AuthUser, JwtPayload } from '../../common/roles/types';
 import { QueueService } from './queue.service';
 
 @ApiTags('Integrations')
@@ -51,6 +52,16 @@ export class QueueController {
     @CurrentUser() user: JwtPayload,
     @Body() body: { type: string; filters?: Record<string, unknown> },
   ) {
-    return this.queues.enqueueExport(body.type, user.sub, body.filters);
+    const current: AuthUser = {
+      employeeId: user.employeeId ?? '',
+      roles: user.roles ?? [],
+      departmentId: user.departmentId,
+      teamIds: user.teamIds,
+    };
+    const { scope: _ignoredScope, ...clientFilters } = body.filters ?? {};
+    return this.queues.enqueueExport(body.type, user.sub, {
+      ...clientFilters,
+      requestedScope: getScope(current, 'reports', 'export'),
+    });
   }
 }

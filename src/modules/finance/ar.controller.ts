@@ -69,7 +69,7 @@ export class ArInvoicesController {
   }
 
   @Post(':id/post')
-  @RequirePermission('finance_ar', 'approve')
+  @RequirePermission('finance_ar', 'edit')
   @ApiOperation({ summary: 'Post draft invoice' })
   post(@Param('id') id: string) {
     return this.ar.postInvoice(id);
@@ -107,7 +107,7 @@ export class ArReceiptsController {
   }
 
   @Post(':id/confirm')
-  @RequirePermission('finance_ar', 'approve')
+  @RequirePermission('finance_ar', 'edit')
   @ApiOperation({ summary: 'Confirm receipt and refresh invoice balance' })
   confirm(@Param('id') id: string, @Body() dto: ConfirmReceiptDto) {
     return this.ar.confirmReceipt(id, dto);

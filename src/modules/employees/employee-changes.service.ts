@@ -8,7 +8,11 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, filterByScope } from '../../common/roles/can';
+import { can, canViewSalary, filterByScope } from '../../common/roles/can';
+import {
+  canViewEmployeePrivateData,
+  redactProfileChangeFields,
+} from '../../common/roles/employee-directory-privacy';
 import type { CurrentUser, JwtPayload, PermissionTarget } from '../../common/roles/types';
 import { ApprovalsService } from '../approvals/approvals.service';
 import {
@@ -188,7 +192,24 @@ export class EmployeeChangesService {
       orderBy: { submittedAt: 'desc' },
       take: 100,
     });
-    const mapped = rows.map((row) => this.mapProfile(row));
+    const mapped = rows.map((row) => {
+      const item = this.mapProfile(row);
+      const target = {
+        employeeId: row.employeeId,
+        departmentId: row.employee?.departmentId ?? undefined,
+        managerId: row.employee?.managerId,
+      };
+      return {
+        ...item,
+        fields: redactProfileChangeFields(user, row.employeeId, item.fields, target),
+        previousValues: redactProfileChangeFields(
+          user,
+          row.employeeId,
+          item.previousValues,
+          target,
+        ),
+      };
+    });
     return { items: filterByScope(user, 'employees', 'view', mapped) };
   }
 
@@ -313,7 +334,17 @@ export class EmployeeChangesService {
         user,
         'employees',
         'view',
-        rows.map((row) => this.mapOrg(row)),
+        rows.map((row) => {
+          const item = this.mapOrg(row);
+          if (canViewSalary(user, row.employeeId) || canViewEmployeePrivateData(user, row.employeeId, {
+            employeeId: row.employeeId,
+            departmentId: row.employee?.departmentId ?? undefined,
+            managerId: row.employee?.managerId,
+          })) {
+            return item;
+          }
+          return { ...item, newBaseSalary: null };
+        }),
       ),
     };
   }

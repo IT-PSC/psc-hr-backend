@@ -9,7 +9,7 @@ NestJS 11 + Prisma + PostgreSQL API for the [hr-system](../hr-system) SPA (PSC H
 | API | NestJS 11, REST, Swagger |
 | DB | PostgreSQL + Prisma |
 | Jobs | BullMQ + Redis |
-| Auth | JWT access + refresh, demo 2FA |
+| Auth | JWT access + refresh, TOTP in production, demo 2FA only for local/UAT |
 | TZ | Asia/Phnom_Penh |
 
 ## Quick start
@@ -17,9 +17,11 @@ NestJS 11 + Prisma + PostgreSQL API for the [hr-system](../hr-system) SPA (PSC H
 ```bash
 # Infra
 docker compose up -d postgres redis
+# Postgres is on host 5434. Redis is on host 6380.
 
 cp .env.example .env
-# DATABASE_URL host port is 5434 (compose mapping). Set REDIS_ENABLED=false to boot without Redis.
+# DATABASE_URL host port is 5434 (compose mapping). REDIS_PORT is 6380.
+# Set REDIS_ENABLED=false to boot without Redis.
 
 npm install
 npx prisma migrate deploy
@@ -51,7 +53,7 @@ VITE_API_BASE_URL=http://localhost:3001/api
 | `manager@psc.local` | `Password123!` | manager, employee |
 | `employee@psc.local` | `Password123!` | employee |
 
-Privileged roles receive a **2FA challenge** on login. Demo OTP: `123456`.
+Privileged roles receive a **2FA challenge** on login. Local/UAT demo OTP: `123456`. Production uses authenticator TOTP and rejects seed passwords.
 
 Employee IDs match SPA personas (`emp-01`, `emp-04`, `emp-06`, `emp-03`, `emp-10`).
 

@@ -48,6 +48,7 @@ describe('approval record rules', () => {
     ['hr', 'leave', 'emp-me'],
     ['finance_manager', 'leave', 'emp-other'],
     ['finance_manager', 'expense', 'emp-me'],
+    ['system_admin', 'leave', 'emp-me'],
   ])('%s cannot approve %s from %s', async (role, type, requester) => {
     const { service, update } = setup(type, requester);
     await expect(service.approve('apr', payload(role))).rejects.toThrow(

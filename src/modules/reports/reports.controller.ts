@@ -1,6 +1,8 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
+import type { JwtPayload } from '../../common/roles/types';
 import { HrMonthlyQueryDto, HrTrendsQueryDto } from './dto/reports.dto';
 import { ReportsService } from './reports.service';
 
@@ -13,8 +15,8 @@ export class ReportsController {
   @Get('hr-summary')
   @RequirePermission('reports', 'view')
   @ApiOperation({ summary: 'Headcount, leave, attendance, and contract summary' })
-  hrSummary() {
-    return this.reports.hrSummary();
+  hrSummary(@CurrentUser() user: JwtPayload) {
+    return this.reports.hrSummary(user);
   }
 
   @Get('hr-monthly')
@@ -22,15 +24,18 @@ export class ReportsController {
   @ApiOperation({
     summary: 'Headcount, attendance rate, leave days, hires, and exits for one month',
   })
-  hrMonthly(@Query() query: HrMonthlyQueryDto) {
-    return this.reports.hrMonthly(query);
+  hrMonthly(
+    @Query() query: HrMonthlyQueryDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.reports.hrMonthly(query, user);
   }
 
   @Get('hr-trends')
   @RequirePermission('reports', 'view')
   @ApiOperation({ summary: 'Monthly HR snapshots for the last N months' })
-  hrTrends(@Query() query: HrTrendsQueryDto) {
-    return this.reports.hrTrends(query);
+  hrTrends(@Query() query: HrTrendsQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.reports.hrTrends(query, user);
   }
 
   @Get('finance-summary')

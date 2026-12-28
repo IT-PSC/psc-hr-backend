@@ -1,5 +1,9 @@
-import { can, filterByScope, getScope } from './can';
-import { AP_FUNCTION_MODULES, FINANCE_FUNCTION_MODULES } from './matrix';
+import { can, filterByScope, getScope, hasRole } from './can';
+import {
+  AP_FUNCTION_MODULES,
+  FINANCE_FUNCTION_MODULES,
+  ROLE_PERMISSIONS,
+} from './matrix';
 import { reportingTeamIds } from './reporting-team';
 import type { Action, AppRole, CurrentUser, Module, Scope } from './types';
 
@@ -24,6 +28,20 @@ const MONEY: Module[] = [
 ];
 
 describe('role blueprint', () => {
+  it('keeps the 428-grant authorization baseline', () => {
+    const counts = Object.fromEntries(
+      Object.entries(ROLE_PERMISSIONS).map(([role, perms]) => [role, perms.length]),
+    );
+    expect(counts).toEqual({
+      employee: 41,
+      manager: 53,
+      hr: 104,
+      finance_manager: 112,
+      system_admin: 118,
+    });
+    expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(428);
+  });
+
   it.each<[string, CurrentUser, Module, Scope | null]>([
     ['hr', hr, 'employees', 'company'],
     ['hr', hr, 'payroll', 'company'],
@@ -32,7 +50,7 @@ describe('role blueprint', () => {
     ['finance', finance, 'employees', 'company'],
     ['finance', finance, 'attendance', 'company'],
     ['finance', finance, 'overtime', 'company'],
-    ['finance', finance, 'organization', null],
+    ['finance', finance, 'organization', 'company'],
     ['finance', finance, 'recruitment', null],
     ['finance', finance, 'employee_relations', null],
     ['finance', finance, 'roles', null],
@@ -60,16 +78,29 @@ describe('role blueprint', () => {
       for (const user of [hr, manager, employee]) {
         expect(can(user, mod, 'view')).toBe(false);
       }
-      expect(can(finance, mod, 'edit')).toBe(true);
-      expect(can(admin, mod, 'approve')).toBe(true);
+      expect(can(finance, mod, 'view')).toBe(true);
+      expect(can(admin, mod, 'view')).toBe(true);
     }
+    expect(can(finance, 'finance_ledger', 'edit')).toBe(true);
+    expect(can(finance, 'ap_requests', 'approve')).toBe(true);
+    expect(can(finance, 'finance', 'edit')).toBe(false);
+    expect(can(admin, 'finance_ledger', 'approve')).toBe(true);
+    expect(can(admin, 'ap_requests', 'approve')).toBe(true);
   });
 
-  it('keeps payroll read-only for HR and MD approval with System Admin', () => {
-    for (const action of WRITES) expect(can(hr, 'payroll', action)).toBe(false);
+  it('keeps HR payroll prepare/review, Finance payment edit, and MD approval', () => {
+    expect(can(hr, 'payroll', 'create')).toBe(true);
+    expect(can(hr, 'payroll', 'edit')).toBe(true);
+    expect(can(hr, 'payroll', 'approve')).toBe(false);
+    expect(can(hr, 'payroll', 'manage_settings')).toBe(false);
+    expect(can(finance, 'payroll', 'create')).toBe(false);
     expect(can(finance, 'payroll', 'edit')).toBe(true);
     expect(can(finance, 'payroll', 'approve')).toBe(false);
     expect(can(admin, 'payroll', 'approve')).toBe(true);
+    expect(can(admin, 'payroll', 'edit')).toBe(false);
+    expect(can(admin, 'payroll', 'manage_settings')).toBe(true);
+    expect(getScope(admin, 'profile', 'view')).toBe('own');
+    expect(can(admin, 'employees', 'edit')).toBe(false);
   });
 
   it('keeps the audit log append-only, readable by System Admin only', () => {
@@ -91,6 +122,13 @@ describe('role blueprint', () => {
     expect(ids(employee)).toEqual(['emp-me']);
     expect(ids(manager)).toEqual(['emp-me', 'emp-report']);
     expect(ids(hr)).toHaveLength(3);
+  });
+
+  it('does not let System Admin inherit HR, Manager, or Finance identity', () => {
+    expect(hasRole(admin, 'system_admin')).toBe(true);
+    expect(hasRole(admin, 'hr')).toBe(false);
+    expect(hasRole(admin, 'manager')).toBe(false);
+    expect(hasRole(admin, 'finance_manager')).toBe(false);
   });
 
   it('includes indirect reports and survives cycles', () => {
