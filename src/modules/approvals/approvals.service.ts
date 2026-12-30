@@ -39,6 +39,7 @@ export class ApprovalsService {
     private readonly lifecycle: LifecycleService,
     @Inject(forwardRef(() => WorkplaceService))
     private readonly workplace: WorkplaceService,
+    @Inject(forwardRef(() => NotificationsService))
     private readonly notifications: NotificationsService,
   ) {}
 
@@ -111,21 +112,16 @@ export class ApprovalsService {
       throw new ForbiddenException('Missing permission: approvals:create');
     }
     const requesterId = payload.employeeId ?? payload.sub;
-    const row = await this.prisma.approvalRequest.create({
-      data: {
-        type: input.type,
-        summary: input.summary,
-        requesterId,
-        relatedId: input.relatedId,
-        relatedType: input.relatedId ? input.type : undefined,
-        status: 'pending',
-      },
-    });
+    const row = await this.prisma.$transaction((tx) => this.createInTx(tx, {
+      ...input,
+      requesterId,
+      relatedType: input.relatedId ? input.type : undefined,
+    }));
     return this.map(row);
   }
 
-  /** Used inside leave create transaction */
-  createInTx(
+  /** Record the inbox item and push intent in the same transaction as the request. */
+  async createInTx(
     tx: Prisma.TransactionClient,
     input: {
       type: string;
@@ -135,7 +131,7 @@ export class ApprovalsService {
       relatedType?: string;
     },
   ) {
-    return tx.approvalRequest.create({
+    const row = await tx.approvalRequest.create({
       data: {
         type: input.type,
         requesterId: input.requesterId,
@@ -145,6 +141,17 @@ export class ApprovalsService {
         status: 'pending',
       },
     });
+    const swap = row.type === 'shift_swap' && row.relatedId
+      ? await tx.shiftSwapRequest.findUnique({ where: { id: row.relatedId }, select: { counterpartId: true } })
+      : null;
+    await this.notifications.recordForAudience(tx, 'approvals', '', {
+      title: 'Approval requested',
+      titleKm: 'មានសំណើសុំការអនុម័ត',
+      message: 'Open Approvals to review the request.',
+      messageKm: 'សូមបើកការអនុម័តដើម្បីពិនិត្យសំណើ។',
+      link: '/approvals',
+    }, { reviewerFor: row.requesterId, approvalType: row.type, counterpartId: swap?.counterpartId });
+    return row;
   }
 
   async approve(id: string, payload: JwtPayload, note?: string) {
@@ -218,6 +225,14 @@ export class ApprovalsService {
             await this.overtime.applyApprovalDecision(tx, relatedId, status, actorId, note);
           } else if (row.type === 'shift_swap') {
             await this.time.applyShiftSwapDecision(tx, relatedId, status, payload, decision.decidedAt);
+            if (status === 'approved') {
+              const swap = await tx.shiftSwapRequest.findUniqueOrThrow({ where: { id: relatedId }, select: { counterpartId: true } });
+              await this.notifications.recordForEmployees(tx, [swap.counterpartId], payload.sub, {
+                title: 'Shift swap approved',
+                message: 'Open Roster to review your updated shift.',
+                link: '/roster',
+              });
+            }
           } else {
             await this.time.applyCorrectionDecision(tx, relatedId, status, actorId, decision.decidedAt);
           }

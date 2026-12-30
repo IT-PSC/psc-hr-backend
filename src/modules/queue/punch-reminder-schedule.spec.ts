@@ -18,6 +18,21 @@ describe('punch reminder schedule', () => {
     ).toEqual({ checkInAlertMin: 7 * 60 + 30, checkOutAlertMin: 17 * 60 + 30 });
   });
 
+  it('uses an explicit alert clock when HR Admin sets one', () => {
+    expect(
+      punchAlertMinutes({
+        workStart: '08:00',
+        workEnd: '17:00',
+        checkInOffsetMin: 30,
+        checkOutOffsetMin: 30,
+        testNow: false,
+        nowMin: 10 * 60,
+        checkInAlertAt: '07:15',
+        checkOutAlertAt: '17:45',
+      }),
+    ).toEqual({ checkInAlertMin: 7 * 60 + 15, checkOutAlertMin: 17 * 60 + 45 });
+  });
+
   it('sends check-in only when the employee has not punched in', () => {
     expect(
       duePunchReminderKinds({

@@ -54,7 +54,7 @@ export class ComplianceController {
   @RequirePermission('compliance', 'view')
   @ApiOperation({
     summary:
-      'Live gaps: expiring documents, missing contracts, overdue probation, NSSF, unsigned policies',
+      'Live gaps: register due dates, expiring documents and contracts, probation, NSSF, unsigned policies',
   })
   liveGaps() {
     return this.compliance.liveGaps();

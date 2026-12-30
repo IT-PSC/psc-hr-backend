@@ -13,6 +13,7 @@ export type DashboardSummaryResult = {
   scope: Scope;
   headcount: number | null;
   employeesByStatus: Record<string, number>;
+  contractsByType?: Record<string, number>;
   pendingApprovals: number | null;
   leavePending: number | null;
   attendanceToday: Record<string, number>;
@@ -210,6 +211,7 @@ export class DashboardService {
 
     const [
       employees,
+      contracts,
       pendingApprovals,
       leavePending,
       attendance,
@@ -220,6 +222,17 @@ export class DashboardService {
       this.prisma.employee.groupBy({
         by: ['status'],
         _count: { _all: true },
+      }),
+      this.prisma.employmentContract.findMany({
+        where: {
+          status: 'active',
+          startDate: { lte: today },
+          OR: [{ endDate: null }, { endDate: { gte: today } }],
+          employee: { status: { in: ACTIVE } },
+        },
+        orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
+        distinct: ['employeeId'],
+        select: { employeeId: true, contractType: true },
       }),
       this.prisma.approvalRequest.count({ where: { status: 'pending' } }),
       this.prisma.leaveRequest.count({ where: { status: 'pending' } }),
@@ -244,12 +257,19 @@ export class DashboardService {
     const attendanceToday: Record<string, number> = {};
     for (const row of attendance) attendanceToday[row.status] = row._count._all;
 
+    const contractsByType: Record<string, number> = {};
+    for (const contract of contracts) {
+      const type = contract.contractType === 'fixed' ? 'fixed_term' : contract.contractType;
+      if (type) contractsByType[type] = (contractsByType[type] ?? 0) + 1;
+    }
+
     const result: DashboardSummaryResult = {
       generatedAt,
       today,
       scope: 'company',
       headcount,
       employeesByStatus: byStatus,
+      contractsByType,
       pendingApprovals,
       leavePending,
       attendanceToday,

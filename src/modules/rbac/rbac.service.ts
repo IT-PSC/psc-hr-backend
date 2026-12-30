@@ -1,7 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Action, AppRole, Scope } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { ROLE_PERMISSIONS } from '../../common/roles/matrix';
+import {
+  migrateRolePermissions,
+  ROLE_PERMISSIONS,
+  sanitizeRolePermissions,
+} from '../../common/roles/matrix';
 import { PermissionSyncService } from '../../common/roles/permission-sync.service';
 import type {
   AppRole as RoleName,
@@ -46,8 +50,12 @@ export class RbacService {
       where: { role: role as AppRole },
       orderBy: [{ module: 'asc' }, { action: 'asc' }],
     });
-    if (rows.length) return rows.map((row) => this.toPermission(row));
-    return ROLE_PERMISSIONS[role as RoleName];
+    const initialized = await this.prisma.permissionGrant.count();
+    if (!initialized) return ROLE_PERMISSIONS[role as RoleName];
+    return sanitizeRolePermissions(
+      role as RoleName,
+      rows.map((row) => this.toPermission(row)),
+    );
   }
 
   async matrix() {
@@ -61,12 +69,10 @@ export class RbacService {
       list.push(this.toPermission(row));
       byRole.set(role, list);
     }
-    const out = {} as Record<RoleName, Permission[]>;
-    for (const role of ROLES) {
-      const saved = byRole.get(role);
-      out[role] = saved && saved.length ? saved : ROLE_PERMISSIONS[role];
-    }
-    return out;
+    if (!rows.length) return migrateRolePermissions(null);
+    const raw = {} as Record<string, Permission[]>;
+    for (const role of ROLES) raw[role] = byRole.get(role) ?? [];
+    return migrateRolePermissions(raw);
   }
 
   async replacePermissions(
@@ -75,11 +81,15 @@ export class RbacService {
     actor: JwtPayload,
   ) {
     this.assertRole(role);
-    const deduped = new Map<string, PermissionItemDto>();
-    for (const item of items) {
-      deduped.set(`${item.module}:${item.action}`, item);
-    }
-    const data = [...deduped.values()].map((item) => ({
+    const sanitized = sanitizeRolePermissions(
+      role as RoleName,
+      items.map((item) => ({
+        module: item.module as Permission['module'],
+        action: item.action,
+        scope: item.scope,
+      })),
+    );
+    const data = sanitized.map((item) => ({
       role: role as AppRole,
       module: item.module,
       action: item.action as Action,

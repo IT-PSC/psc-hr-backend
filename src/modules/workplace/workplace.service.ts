@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   BadRequestException,
   ConflictException,
@@ -28,6 +29,7 @@ import {
 export class WorkplaceService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
     @Inject(forwardRef(() => ApprovalsService))
     private readonly approvals: ApprovalsService,
   ) {}
@@ -135,16 +137,26 @@ export class WorkplaceService {
       where: { id },
     });
     if (!existing) throw new NotFoundException('Letter request not found');
-    const row = await this.prisma.letterRequest.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        purpose: dto.purpose === undefined ? undefined : dto.purpose,
-        approvedAt:
-          dto.status === 'approved' || dto.status === 'ready'
-            ? new Date()
-            : undefined,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.letterRequest.update({
+        where: { id },
+        data: {
+          status: dto.status,
+          purpose: dto.purpose === undefined ? undefined : dto.purpose,
+          approvedAt:
+            dto.status === 'approved' || dto.status === 'ready'
+              ? new Date()
+              : undefined,
+        },
+      });
+      if (existing.status !== row.status) {
+        await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+          title: 'Letter request updated',
+          message: 'Open My Requests to see the latest status.',
+          link: '/my-requests',
+        });
+      }
+      return row;
     });
     return this.mapLetter(row);
   }
@@ -229,13 +241,21 @@ export class WorkplaceService {
       select: { id: true },
     });
     if (!recipient) throw new NotFoundException('Eligible recipient not found');
-    const row = await this.prisma.kudosItem.create({
-      data: {
-        fromEmployeeId,
-        toEmployeeId: dto.toEmployeeId,
-        message,
-        category: dto.category ?? 'great_work',
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.kudosItem.create({
+        data: {
+          fromEmployeeId,
+          toEmployeeId: dto.toEmployeeId,
+          message,
+          category: dto.category ?? 'great_work',
+        },
+      });
+      await this.notifications.recordForEmployees(tx, [row.toEmployeeId], payload.sub, {
+        title: 'You received kudos',
+        message: 'Open Recognition to read the message.',
+        link: '/recognition',
+      });
+      return row;
     });
     return {
       id: row.id,
@@ -459,13 +479,23 @@ export class WorkplaceService {
       where: { id },
     });
     if (!existing) throw new NotFoundException('Suggestion not found');
-    const row = await this.prisma.suggestionItem.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        publicReply: dto.publicReply === undefined ? undefined : dto.publicReply,
-        showOnBoard: dto.showOnBoard,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.suggestionItem.update({
+        where: { id },
+        data: {
+          status: dto.status,
+          publicReply: dto.publicReply === undefined ? undefined : dto.publicReply,
+          showOnBoard: dto.showOnBoard,
+        },
+      });
+      if (!row.anonymous && (existing.status !== row.status || existing.publicReply !== row.publicReply)) {
+        await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+          title: 'Suggestion updated',
+          message: 'Open Suggestions to review the latest update.',
+          link: '/suggestions',
+        });
+      }
+      return row;
     });
     return {
       id: row.id,

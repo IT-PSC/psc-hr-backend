@@ -16,11 +16,10 @@ Every route is served under **\`/api\`**. Example: \`POST /api/auth/login\`.
 Protected routes expect **JWT Bearer** auth.
 
 1. Call \`POST /api/auth/login\` with a demo user.
-2. If the response has \`requires2FA: true\`, call \`POST /api/auth/2fa/verify\` with \`challengeToken\` and code \`123456\`.
-3. Click **Authorize** and paste the \`accessToken\` only (no \`Bearer \` prefix; Swagger adds the scheme).
-4. \`POST /api/auth/refresh\` rotates the refresh token. \`POST /api/auth/logout\` revokes a refresh token or, if the body is omitted, every refresh token for the current user.
+2. Click **Authorize** and paste the \`accessToken\` only (no \`Bearer \` prefix; Swagger adds the scheme).
+3. \`POST /api/auth/refresh\` rotates the refresh token. \`POST /api/auth/logout\` revokes a refresh token or, if the body is omitted, every refresh token for the current user.
 
-\`manager\` and \`employee\` receive tokens directly from login. \`system_admin\`, \`hr\`, and \`finance_manager\` must complete 2FA unless a still-valid trusted-device token is sent. The demo OTP is \`123456\`.
+Every role receives tokens directly from login.
 
 Authorization is stored in the browser when **persist authorization** is on.
 
@@ -44,7 +43,7 @@ Only these **AppRole** values exist. There is no Super Admin, HR Staff, or Accou
 
 - **system_admin** — System governance, assigned MD payroll/recruitment decisions, users, roles, settings, and audit. Personal modules stay own. Does not inherit HR, Manager, or Finance grants.
 - **hr** — Company-wide people operations: employees, organization, time, leave, payroll preparation/review, workplace, and compliance. No Finance, AP, users, roles, or audit trail.
-- **finance_manager** — Company finance and accounts payable, payroll payment confirmation, and payroll-required employee fields. Not a company HR administrator.
+- **finance_manager** — Employee self-service plus payroll disbursement: ready-to-pay, bank batch, tax/statutory, payroll post, and finance reports. Not a company HR administrator and not a ledger/AP operator.
 - **manager** — Team lead on top of self-service: approve team attendance, leave, overtime, and timesheets; edit team roster and probation; view team reports. No finance or accounts-payable modules.
 - **employee** — Self-service at \`own\` scope: profile, attendance, leave, overtime, payslip, documents, training, helpdesk, workplace participation, and resignation. Also company calendar (public holidays).
 

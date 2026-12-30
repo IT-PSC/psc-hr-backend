@@ -29,8 +29,7 @@ export class CreatePolicyDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsBoolean()
-  published?: boolean;
+  published?: boolean | string;
 }
 
 export class UpdatePolicyDto {

@@ -58,17 +58,30 @@ export class PunchReminderScheduler implements OnModuleInit, OnModuleDestroy {
     const nowMin = phnomPenhMinutesNow();
     const platform = await this.prisma.platformSettings.findUnique({
       where: { id: 'default' },
-      select: { workStart: true, workEnd: true },
+      select: {
+        workStart: true,
+        workEnd: true,
+        punchCheckInAlertAt: true,
+        punchCheckOutAlertAt: true,
+        punchCheckInOffsetMin: true,
+        punchCheckOutOffsetMin: true,
+      },
     });
     const alerts = punchAlertMinutes({
       workStart: platform?.workStart,
       workEnd: platform?.workEnd,
-      checkInOffsetMin: envOffsetMinutes(process.env.PUNCH_CHECKIN_OFFSET_MIN),
-      checkOutOffsetMin: envOffsetMinutes(process.env.PUNCH_CHECKOUT_OFFSET_MIN),
+      checkInOffsetMin:
+        platform?.punchCheckInOffsetMin ??
+        envOffsetMinutes(process.env.PUNCH_CHECKIN_OFFSET_MIN),
+      checkOutOffsetMin:
+        platform?.punchCheckOutOffsetMin ??
+        envOffsetMinutes(process.env.PUNCH_CHECKOUT_OFFSET_MIN),
       testNow: envFlag(process.env.PUNCH_TEST_NOW),
       nowMin,
-      checkInAlertAt: process.env.PUNCH_CHECKIN_ALERT_AT,
-      checkOutAlertAt: process.env.PUNCH_CHECKOUT_ALERT_AT,
+      checkInAlertAt:
+        platform?.punchCheckInAlertAt || process.env.PUNCH_CHECKIN_ALERT_AT,
+      checkOutAlertAt:
+        platform?.punchCheckOutAlertAt || process.env.PUNCH_CHECKOUT_ALERT_AT,
     });
 
     const employees = await this.prisma.employee.findMany({

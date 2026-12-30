@@ -10,6 +10,8 @@ build/
 .env
 .env.*
 !.env.example
+secrets/
+!secrets/.gitkeep
 
 # Logs & coverage
 logs/
@@ -53,3 +55,4 @@ offhost-backups/
 *.pem
 .turbo/
 .eslintcache
+

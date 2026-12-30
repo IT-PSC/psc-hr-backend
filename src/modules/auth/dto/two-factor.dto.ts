@@ -52,10 +52,11 @@ export class TwoFactorConfirmEnrollDto {
 }
 
 export class RefreshDto {
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo-refresh',
     description: 'Refresh token from login, 2FA verify, or a previous refresh',
   })
+  @IsOptional()
   @IsString()
-  refreshToken!: string;
+  refreshToken?: string;
 }

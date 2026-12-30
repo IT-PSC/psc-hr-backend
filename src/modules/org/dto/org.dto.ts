@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 
 const ORG_STATUSES = ['active', 'inactive'] as const;
 
@@ -67,6 +67,13 @@ export class CreatePositionDto {
   @IsOptional()
   @IsString()
   nameKm?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 10, nullable: true, type: Number })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  jobLevel?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

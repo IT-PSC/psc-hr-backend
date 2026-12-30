@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -15,7 +16,10 @@ import {
 
 @Injectable()
 export class HelpdeskService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -113,21 +117,29 @@ export class HelpdeskService {
     if (!dto.subject.trim() || !dto.message.trim()) {
       throw new BadRequestException('A subject and message are required');
     }
-    const row = await this.prisma.helpdeskTicket.create({
-      data: {
-        employeeId,
-        subject: dto.subject,
-        message: dto.message,
-        category: dto.category ?? 'other',
-        priority: dto.priority ?? 'medium',
-        status: 'open',
-        messages: {
-          create: {
-            authorId: payload.employeeId ?? payload.sub,
-            message: dto.message,
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.helpdeskTicket.create({
+        data: {
+          employeeId,
+          subject: dto.subject,
+          message: dto.message,
+          category: dto.category ?? 'other',
+          priority: dto.priority ?? 'medium',
+          status: 'open',
+          messages: {
+            create: {
+              authorId: payload.employeeId ?? payload.sub,
+              message: dto.message,
+            },
           },
         },
-      },
+      });
+      await this.notifications.recordForAudience(tx, 'helpdesk', payload.sub, {
+        title: 'New helpdesk ticket',
+        message: row.subject,
+        link: `/helpdesk/${row.id}`,
+      }, { reviewerFor: row.employeeId });
+      return row;
     });
     return this.mapTicket(row);
   }
@@ -145,15 +157,30 @@ export class HelpdeskService {
       dto.status === 'resolved' || dto.status === 'closed'
         ? new Date()
         : undefined;
-    const row = await this.prisma.helpdeskTicket.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        assigneeId: dto.assigneeId === undefined ? undefined : dto.assigneeId,
-        priority: dto.priority,
-        category: dto.category,
-        resolvedAt: resolved,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.helpdeskTicket.update({
+        where: { id },
+        data: {
+          status: dto.status,
+          assigneeId: dto.assigneeId === undefined ? undefined : dto.assigneeId,
+          priority: dto.priority,
+          category: dto.category,
+          resolvedAt: resolved,
+        },
+      });
+      const notice = {
+        title: 'Helpdesk ticket updated',
+        message: 'Open the ticket to see what changed.',
+        link: `/helpdesk/${row.id}`,
+      };
+      const recipients = [existing.status !== row.status ? row.employeeId : null];
+      if (existing.assigneeId !== row.assigneeId && row.assigneeId) {
+        await this.notifications.recordForAudience(tx, 'helpdesk', payload.sub, notice, {
+          reviewerFor: row.employeeId, assignedTo: row.assigneeId,
+        });
+      }
+      await this.notifications.recordForEmployees(tx, recipients, payload.sub, notice);
+      return row;
     });
     return this.mapTicket(row);
   }
@@ -172,19 +199,29 @@ export class HelpdeskService {
     ) {
       throw new ForbiddenException('Cannot message this ticket');
     }
-    const msg = await this.prisma.helpdeskMessage.create({
-      data: {
-        ticketId: id,
-        authorId: payload.employeeId ?? payload.sub,
-        message: dto.message,
-      },
-    });
-    if (ticket.status === 'open') {
-      await this.prisma.helpdeskTicket.update({
-        where: { id },
+    if (!dto.message.trim()) throw new BadRequestException('A message is required');
+    const msg = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.helpdeskMessage.create({
+        data: { ticketId: id, authorId: payload.employeeId ?? payload.sub, message: dto.message },
+      });
+      await tx.helpdeskTicket.updateMany({
+        where: { id, status: 'open' },
         data: { status: 'in_progress' },
       });
-    }
+      const notice = {
+        title: 'New helpdesk reply',
+        message: dto.message.trim().slice(0, 180),
+        link: `/helpdesk/${id}`,
+      };
+      if (isOwner) {
+        await this.notifications.recordForAudience(tx, 'helpdesk', payload.sub, notice, {
+          reviewerFor: ticket.employeeId, assignedTo: ticket.assigneeId ?? undefined,
+        });
+      } else {
+        await this.notifications.recordForEmployees(tx, [ticket.employeeId], payload.sub, notice);
+      }
+      return created;
+    });
     return {
       id: msg.id,
       ticketId: msg.ticketId,

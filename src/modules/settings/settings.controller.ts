@@ -9,10 +9,13 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { JwtPayload } from '../../common/roles/types';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
 import {
   CreateLetterTemplateDto,
   CreateOfficeLocationDto,
+  PatchAttendanceNetworkDto,
   PatchPlatformSettingsDto,
   PatchWelcomeTemplateDto,
   UpdateLetterTemplateDto,
@@ -22,9 +25,8 @@ import {
 import { SettingsService } from './settings.service';
 
 /**
- * Matrix grants `settings:manage_settings` to HR and system admin
- * (`settings:view` is system admin only). Both read and write use
- * manage_settings so HR is not locked out of reads.
+ * HR Admin and System Admin both have company settings view and
+ * manage_settings. Reads and writes use manage_settings.
  */
 @ApiTags('System Settings')
 @ApiBearerAuth()
@@ -43,6 +45,18 @@ export class SettingsController {
   @ApiOperation({ summary: 'Patch singleton platform settings' })
   patchPlatform(@Body() dto: PatchPlatformSettingsDto) {
     return this.settings.patchPlatform(dto);
+  }
+
+  @Get('attendance-network')
+  @ApiOperation({ summary: 'Read the HR-managed attendance IP allowlist' })
+  getAttendanceNetwork() {
+    return this.settings.getAttendanceNetwork();
+  }
+
+  @Patch('attendance-network')
+  @ApiOperation({ summary: 'Update the HR-managed attendance IP allowlist' })
+  patchAttendanceNetwork(@Body() dto: PatchAttendanceNetworkDto, @CurrentUser() user: JwtPayload) {
+    return this.settings.patchAttendanceNetwork(dto.officeIpAllowlist, user.employeeId ?? user.sub);
   }
 
   @Get('office-locations')

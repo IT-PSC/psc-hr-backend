@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -17,13 +18,49 @@ import {
   NotificationListQueryDto,
   UpdateNotificationSettingsDto,
 } from './dto/notification.dto';
+import { IsString, Matches, MaxLength } from 'class-validator';
+import { NotificationPushService } from './notification-push.service';
 import { NotificationsService } from './notifications.service';
+
+class PushTokenDto {
+  @IsString()
+  @Matches(/^\S+$/)
+  @MaxLength(4096)
+  token!: string;
+}
 
 @ApiTags('Notifications')
 @ApiBearerAuth()
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notifications: NotificationsService) {}
+  constructor(
+    private readonly notifications: NotificationsService,
+    private readonly push: NotificationPushService,
+  ) {}
+
+  @Get('push/status')
+  @RequirePermission('notifications', 'view')
+  pushStatus() {
+    return { configured: this.push.configured };
+  }
+
+  @Put('push/device')
+  @RequirePermission('notifications', 'edit')
+  registerPush(@CurrentUser() user: JwtPayload, @Body() body: PushTokenDto) {
+    return this.push.register(user.sub, body.token);
+  }
+
+  @Delete('push/device')
+  @RequirePermission('notifications', 'edit')
+  removePush(@CurrentUser() user: JwtPayload, @Body() body: PushTokenDto) {
+    return this.push.remove(user.sub, body.token);
+  }
+
+  @Post('push/test')
+  @RequirePermission('notifications', 'edit')
+  testPush(@CurrentUser() user: JwtPayload, @Body() body: PushTokenDto) {
+    return this.push.test(user.sub, body.token);
+  }
 
   @Get()
   @RequirePermission('notifications', 'view')

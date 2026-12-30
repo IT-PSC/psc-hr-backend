@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ForbiddenException,
   Injectable,
@@ -17,7 +18,10 @@ import {
 
 @Injectable()
 export class PerformanceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -164,14 +168,22 @@ export class PerformanceService {
     ) {
       throw new ForbiddenException('Cannot edit another employee’s performance record');
     }
-    const row = await this.prisma.performanceGoal.create({
-      data: {
-        employeeId: dto.employeeId,
-        title: dto.title,
-        titleKm: dto.titleKm,
-        cycleId: dto.cycleId,
-        dueDate: dto.dueDate,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.performanceGoal.create({
+        data: {
+          employeeId: dto.employeeId,
+          title: dto.title,
+          titleKm: dto.titleKm,
+          cycleId: dto.cycleId,
+          dueDate: dto.dueDate,
+        },
+      });
+      await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+        title: 'Performance goal assigned',
+        message: row.title,
+        link: '/performance',
+      });
+      return row;
     });
     return {
       id: row.id,
@@ -266,14 +278,22 @@ export class PerformanceService {
     ) {
       throw new ForbiddenException('Cannot edit another employee’s performance record');
     }
-    const row = await this.prisma.performanceReview.create({
-      data: {
-        employeeId: dto.employeeId,
-        reviewerId: dto.reviewerId,
-        cycleId: dto.cycleId,
-        dueDate: dto.dueDate,
-        status: 'draft',
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.performanceReview.create({
+        data: {
+          employeeId: dto.employeeId,
+          reviewerId: dto.reviewerId,
+          cycleId: dto.cycleId,
+          dueDate: dto.dueDate,
+          status: 'draft',
+        },
+      });
+      await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+        title: 'Self-review requested',
+        message: 'Open Performance to start your review.',
+        link: '/performance',
+      });
+      return row;
     });
     return {
       id: row.id,
@@ -325,9 +345,22 @@ export class PerformanceService {
     if (dto.status === 'acknowledged' && !existing.acknowledgedAt) {
       data.acknowledgedAt = new Date();
     }
-    const row = await this.prisma.performanceReview.update({
-      where: { id },
-      data,
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.performanceReview.update({
+        where: { id },
+        data,
+      });
+      if (existing.status !== row.status && ['manager_review', 'pending_ack'].includes(row.status)) {
+        await this.notifications.recordForEmployees(
+          tx, [row.status === 'manager_review' ? row.reviewerId : row.employeeId], payload.sub, {
+            title: 'Performance review ready',
+            message: 'Open Performance to review the latest update.',
+            link: '/performance',
+            dedupKey: `performance-review:${row.id}:${row.status}`,
+          },
+        );
+      }
+      return row;
     });
     return {
       id: row.id,

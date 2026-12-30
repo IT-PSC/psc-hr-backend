@@ -6,7 +6,12 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { getScope, can } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
-import { CreateBlackoutDto, CreateHolidayDto } from './dto/calendar.dto';
+import {
+  CreateBlackoutDto,
+  CreateHolidayDto,
+  UpdateBlackoutDto,
+  UpdateHolidayDto,
+} from './dto/calendar.dto';
 
 @Injectable()
 export class CalendarService {
@@ -157,6 +162,40 @@ export class CalendarService {
     return {
       id: row.id,
       name: row.name,
+      nameKm: row.nameKm,
+      date: row.date,
+      rate: row.rate != null ? Number(row.rate) : undefined,
+    };
+  }
+
+  private assertCanManageCalendar(payload: JwtPayload, action: string) {
+    const user = this.toCurrentUser(payload);
+    if (
+      !can(user, 'leave', 'edit') &&
+      !can(user, 'leave', 'manage_settings') &&
+      !can(user, 'settings', 'manage_settings')
+    ) {
+      throw new ForbiddenException(`Missing permission to ${action}`);
+    }
+  }
+
+  async updateHoliday(id: string, dto: UpdateHolidayDto, payload: JwtPayload) {
+    this.assertCanManageCalendar(payload, 'manage holidays');
+    const existing = await this.prisma.publicHoliday.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Holiday not found');
+    const row = await this.prisma.publicHoliday.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.nameKm !== undefined ? { nameKm: dto.nameKm } : {}),
+        ...(dto.date !== undefined ? { date: dto.date } : {}),
+        ...(dto.rate !== undefined ? { rate: dto.rate } : {}),
+      },
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      nameKm: row.nameKm,
       date: row.date,
       rate: row.rate != null ? Number(row.rate) : undefined,
     };
@@ -191,6 +230,34 @@ export class CalendarService {
         departmentIds: b.departmentIds,
         mode: b.mode,
       })),
+    };
+  }
+
+  async updateBlackout(id: string, dto: UpdateBlackoutDto, payload: JwtPayload) {
+    this.assertCanManageCalendar(payload, 'manage blackouts');
+    const existing = await this.prisma.leaveBlackout.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Blackout not found');
+    const row = await this.prisma.leaveBlackout.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.nameKm !== undefined ? { nameKm: dto.nameKm } : {}),
+        ...(dto.startDate !== undefined ? { startDate: dto.startDate } : {}),
+        ...(dto.endDate !== undefined ? { endDate: dto.endDate } : {}),
+        ...(dto.departmentIds !== undefined
+          ? { departmentIds: dto.departmentIds }
+          : {}),
+        ...(dto.mode !== undefined ? { mode: dto.mode } : {}),
+      },
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      nameKm: row.nameKm,
+      startDate: row.startDate,
+      endDate: row.endDate,
+      mode: row.mode,
+      departmentIds: row.departmentIds,
     };
   }
 

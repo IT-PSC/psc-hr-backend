@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -19,7 +20,10 @@ import {
 
 @Injectable()
 export class BenefitsAssetsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -158,12 +162,20 @@ export class BenefitsAssetsService {
       where: { id: dto.planId },
     });
     if (!plan) throw new NotFoundException('Benefit plan not found');
-    const row = await this.prisma.benefitEnrollment.create({
-      data: {
-        planId: dto.planId,
-        employeeId: dto.employeeId,
-        status: 'enrolled',
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.benefitEnrollment.create({
+        data: {
+          planId: dto.planId,
+          employeeId: dto.employeeId,
+          status: 'enrolled',
+        },
+      });
+      await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+        title: 'Benefit enrollment added',
+        message: plan.name,
+        link: '/workplace',
+      });
+      return row;
     });
     return {
       id: row.id,
@@ -329,16 +341,24 @@ export class BenefitsAssetsService {
     if (existing.status !== 'available') {
       throw new BadRequestException(`Asset is ${existing.status}`);
     }
-    const row = await this.prisma.companyAsset.update({
-      where: { id },
-      data: {
-        status: 'assigned',
-        assignedToId: dto.employeeId,
-        assignedAt: new Date(),
-        assignCondition: dto.condition,
-        returnedAt: null,
-        returnCondition: null,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.companyAsset.update({
+        where: { id },
+        data: {
+          status: 'assigned',
+          assignedToId: dto.employeeId,
+          assignedAt: new Date(),
+          assignCondition: dto.condition,
+          returnedAt: null,
+          returnCondition: null,
+        },
+      });
+      await this.notifications.recordForEmployees(tx, [row.assignedToId], payload.sub, {
+        title: 'Company asset assigned',
+        message: 'Open Benefits and Assets to review your assignment.',
+        link: '/workplace',
+      });
+      return row;
     });
     return this.mapAsset(row);
   }
@@ -355,14 +375,22 @@ export class BenefitsAssetsService {
     if (existing.status !== 'assigned') {
       throw new BadRequestException(`Asset is ${existing.status}`);
     }
-    const row = await this.prisma.companyAsset.update({
-      where: { id },
-      data: {
-        status: 'available',
-        assignedToId: null,
-        returnedAt: new Date(),
-        returnCondition: dto.condition,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.companyAsset.update({
+        where: { id },
+        data: {
+          status: 'available',
+          assignedToId: null,
+          returnedAt: new Date(),
+          returnCondition: dto.condition,
+        },
+      });
+      await this.notifications.recordForEmployees(tx, [existing.assignedToId], payload.sub, {
+        title: 'Company asset returned',
+        message: 'An asset return was recorded.',
+        link: '/workplace',
+      });
+      return row;
     });
     return this.mapAsset(row);
   }

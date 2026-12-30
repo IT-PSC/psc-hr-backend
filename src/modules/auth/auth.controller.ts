@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import type { CookieOptions, Request, Response } from 'express';
+import { AuthAttemptsService } from './auth-attempts.service';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -31,21 +33,46 @@ import {
 @ApiExtraModels(LoginSuccessDto, LoginChallengeDto)
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly attempts: AuthAttemptsService) {}
+
+  private browserSession(req: Request) {
+    if (req.get('X-PSC-Browser-Session') !== '1') return false;
+    const allowed = (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(',').map((item) => item.trim());
+    const origin = req.get('Origin');
+    if (!origin || !allowed.includes(origin)) throw new ForbiddenException('Invalid browser session origin');
+    return true;
+  }
+
+  private cookieOptions(): CookieOptions {
+    const secure = process.env.NODE_ENV === 'production';
+    return { httpOnly: true, secure, sameSite: secure ? 'none' : 'lax', path: '/api/auth' };
+  }
+
+  private cookieToken(req: Request) {
+    return /(?:^|;\s*)psc_refresh=([a-f0-9]{96})(?=;|$)/.exec(req.headers.cookie ?? '')?.[1];
+  }
+
+  private respond<T extends { requires2FA: boolean }>(result: T, browser: boolean, response: Response) {
+    if (!browser || !('refreshToken' in result) || typeof result.refreshToken !== 'string') return result;
+    const { refreshToken, ...publicResult } = result;
+    response.cookie('psc_refresh', refreshToken, {
+      ...this.cookieOptions(), maxAge: Number(process.env.JWT_REFRESH_DAYS ?? 30) * 86_400_000,
+    });
+    return publicResult;
+  }
 
   @Public()
   @Post('login')
   @ApiOperation({
     summary: 'Email and password login (public)',
     description:
-      '**Public.** No JWT. `manager` and `employee` receive `accessToken` and `refreshToken`. ' +
-      '`system_admin`, `hr`, and `finance_manager` receive `requires2FA: true` and a `challengeToken` ' +
-      'unless `deviceToken` matches a trusted device. Production rejects demo seed credentials and demo OTP. ' +
+      '**Public.** No JWT. Successful login returns `accessToken` and `refreshToken` for every role. ' +
+      'Production rejects demo seed credentials. ' +
       'Example body: `{ "email": "employee@psc.local", "password": "Password123!" }`.',
   })
   @ApiOkResponse({
     description:
-      'Either a token pair (requires2FA false) or a 2FA challenge (requires2FA true).',
+      'Token pair for the signed-in user.',
     schema: {
       oneOf: [
         { $ref: getSchemaPath(LoginSuccessDto) },
@@ -54,8 +81,11 @@ export class AuthController {
     },
   })
   @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
-  login(@Body() dto: LoginDto) {
-    return this.auth.login(dto);
+  async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const browser = this.browserSession(req);
+    await this.attempts.check('login-ip', req.ip ?? 'unknown', 100);
+    await this.attempts.check('login-account', dto.email.trim().toLowerCase(), 10);
+    return this.respond(await this.auth.login(dto), browser, res);
   }
 
   @Public()
@@ -72,8 +102,11 @@ export class AuthController {
   @ApiUnauthorizedResponse({
     description: 'Invalid or expired challenge, or wrong code',
   })
-  verify2fa(@Body() dto: TwoFactorVerifyDto) {
-    return this.auth.verify2fa(dto);
+  async verify2fa(@Body() dto: TwoFactorVerifyDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const browser = this.browserSession(req);
+    await this.attempts.check('2fa-ip', req.ip ?? 'unknown', 50);
+    await this.attempts.check('2fa-challenge', dto.challengeToken, 8);
+    return this.respond(await this.auth.verify2fa(dto), browser, res);
   }
 
   @Public()
@@ -87,8 +120,11 @@ export class AuthController {
   })
   @ApiOkResponse({ type: LoginSuccessDto })
   @ApiUnauthorizedResponse({ description: 'Invalid or expired refresh token' })
-  refresh(@Body() dto: RefreshDto) {
-    return this.auth.refresh(dto.refreshToken);
+  async refresh(@Body() dto: RefreshDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const browser = this.browserSession(req);
+    const token = browser ? this.cookieToken(req) : dto.refreshToken;
+    if (!token) throw new UnauthorizedException('Missing refresh token');
+    return this.respond(await this.auth.refresh(token), browser, res);
   }
 
   @ApiBearerAuth()
@@ -110,8 +146,11 @@ export class AuthController {
     schema: { example: { ok: true } },
   })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
-  logout(@CurrentUser() user: JwtPayload, @Body() body: Partial<RefreshDto>) {
-    return this.auth.logout(body.refreshToken, user.sub);
+  async logout(@CurrentUser() user: JwtPayload, @Body() body: RefreshDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const browser = this.browserSession(req);
+    const result = await this.auth.logout(browser ? this.cookieToken(req) : body.refreshToken, user.sub);
+    if (browser) res.clearCookie('psc_refresh', this.cookieOptions());
+    return result;
   }
 
   @ApiBearerAuth()
@@ -155,7 +194,10 @@ export class AuthController {
   @ApiOperation({
     summary: 'Start TOTP enrollment during a login challenge',
   })
-  enroll2fa(@Body() dto: TwoFactorEnrollDto) {
+  async enroll2fa(@Body() dto: TwoFactorEnrollDto, @Req() req: Request) {
+    this.browserSession(req);
+    await this.attempts.check('2fa-ip', req.ip ?? 'unknown', 50);
+    await this.attempts.check('2fa-enroll', dto.challengeToken, 8);
     return this.auth.enroll2fa(dto.challengeToken);
   }
 
@@ -164,7 +206,10 @@ export class AuthController {
   @ApiOperation({
     summary: 'Confirm TOTP enrollment and complete login',
   })
-  confirmEnroll(@Body() dto: TwoFactorConfirmEnrollDto) {
-    return this.auth.confirmEnroll2fa(dto.challengeToken, dto.code);
+  async confirmEnroll(@Body() dto: TwoFactorConfirmEnrollDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const browser = this.browserSession(req);
+    await this.attempts.check('2fa-ip', req.ip ?? 'unknown', 50);
+    await this.attempts.check('2fa-challenge', dto.challengeToken, 8);
+    return this.respond(await this.auth.confirmEnroll2fa(dto.challengeToken, dto.code), browser, res);
   }
 }

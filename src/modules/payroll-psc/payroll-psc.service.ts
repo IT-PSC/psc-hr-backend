@@ -61,6 +61,11 @@ export class PayrollPscService {
       approvedById: run.approvedById,
       paidAt: run.paidAt?.toISOString() ?? null,
       paidById: run.paidById,
+      financePreparedById: run.financePreparedById,
+      financePreparedAt: run.financePreparedAt?.toISOString() ?? null,
+      financeVerifiedById: run.financeVerifiedById,
+      financeVerifiedAt: run.financeVerifiedAt?.toISOString() ?? null,
+      bankFileGeneratedAt: run.bankFileGeneratedAt?.toISOString() ?? null,
       createdAt: run.createdAt.toISOString(),
       updatedAt: run.updatedAt.toISOString(),
       lines,
@@ -324,10 +329,81 @@ export class PayrollPscService {
     return { run: this.mapRun(updated), eventId };
   }
 
-  async markPaid(runId: string, actorId?: string, roles: string[] = []) {
-    if (!roles.includes('finance_manager')) {
+  private assertFinanceActor(roles: string[]) {
+    if (!roles.includes('finance_manager') && !roles.includes('system_admin')) {
       throw new ForbiddenException('Only Finance can confirm payroll payment');
     }
+  }
+
+  async preparePayment(runId: string, actorId?: string, roles: string[] = []) {
+    this.assertFinanceActor(roles);
+    const run = await this.prisma.pscPayrollRun.findUnique({ where: { id: runId } });
+    if (!run) throw new NotFoundException('Payroll run not found');
+    if (run.status !== 'md_approved') {
+      throw new BadRequestException('Only md_approved runs can be prepared for payment');
+    }
+    const updated = await this.prisma.pscPayrollRun.update({
+      where: { id: runId },
+      data: {
+        financePreparedById: actorId,
+        financePreparedAt: new Date(),
+        financeVerifiedById: null,
+        financeVerifiedAt: null,
+      },
+      include: { lines: true },
+    });
+    await this.audit('finance_prepare', runId, actorId, run.periodYm);
+    return this.mapRun(updated);
+  }
+
+  async verifyPayment(runId: string, actorId?: string, roles: string[] = []) {
+    this.assertFinanceActor(roles);
+    const run = await this.prisma.pscPayrollRun.findUnique({ where: { id: runId } });
+    if (!run) throw new NotFoundException('Payroll run not found');
+    if (run.status !== 'md_approved') {
+      throw new BadRequestException('Only md_approved runs can be verified');
+    }
+    if (!run.financePreparedById) {
+      throw new BadRequestException('Prepare the payment batch before verification');
+    }
+    this.denySameActor(
+      actorId,
+      run.financePreparedById,
+      'Preparer cannot verify the same payroll payment',
+    );
+    const updated = await this.prisma.pscPayrollRun.update({
+      where: { id: runId },
+      data: {
+        financeVerifiedById: actorId,
+        financeVerifiedAt: new Date(),
+      },
+      include: { lines: true },
+    });
+    await this.audit('finance_verify', runId, actorId, run.periodYm);
+    return this.mapRun(updated);
+  }
+
+  async recordBankFile(runId: string, actorId?: string, roles: string[] = []) {
+    this.assertFinanceActor(roles);
+    const run = await this.prisma.pscPayrollRun.findUnique({ where: { id: runId } });
+    if (!run) throw new NotFoundException('Payroll run not found');
+    if (run.status !== 'md_approved' && run.status !== 'paid') {
+      throw new BadRequestException('Bank file can be recorded only after MD approval');
+    }
+    if (!run.financeVerifiedById) {
+      throw new BadRequestException('Verify the batch before generating a bank file');
+    }
+    const updated = await this.prisma.pscPayrollRun.update({
+      where: { id: runId },
+      data: { bankFileGeneratedAt: new Date() },
+      include: { lines: true },
+    });
+    await this.audit('bank_file', runId, actorId, run.periodYm);
+    return this.mapRun(updated);
+  }
+
+  async markPaid(runId: string, actorId?: string, roles: string[] = []) {
+    this.assertFinanceActor(roles);
     const run = await this.prisma.pscPayrollRun.findUnique({
       where: { id: runId },
       include: { lines: true },
@@ -339,6 +415,14 @@ export class PayrollPscService {
     if (run.status !== 'md_approved') {
       throw new BadRequestException('Only md_approved runs can be marked paid');
     }
+    if (!run.financeVerifiedById) {
+      throw new BadRequestException('Finance must verify the batch before payment');
+    }
+    this.denySameActor(
+      actorId,
+      run.financePreparedById,
+      'Preparer cannot release the same payroll payment',
+    );
     this.denySameActor(
       actorId,
       run.approvedById,
