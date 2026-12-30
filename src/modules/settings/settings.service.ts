@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { parseIpRanges } from '../../common/ip-ranges';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { isTelegramChatId } from '../notifications/telegram-send';
 import { resolveTelegramChatId } from '../notifications/telegram-chat';
@@ -57,8 +58,20 @@ export class SettingsService {
       welcomeTemplate: row.welcomeTemplate,
       telegramChatId: row.telegramChatId,
       ...this.telegramChatView(row.telegramChatId),
+      punchCheckInAlertAt: row.punchCheckInAlertAt,
+      punchCheckOutAlertAt: row.punchCheckOutAlertAt,
+      punchCheckInOffsetMin: row.punchCheckInOffsetMin,
+      punchCheckOutOffsetMin: row.punchCheckOutOffsetMin,
       updatedAt: row.updatedAt.toISOString(),
     };
+  }
+
+  private optionalHhMm(value: string | null | undefined, field: string) {
+    const next = value?.trim() || null;
+    if (next && !/^([01]\d|2[0-3]):[0-5]\d$/.test(next)) {
+      throw new BadRequestException(`${field} must be HH:mm`);
+    }
+    return next;
   }
 
   private telegramChatView(adminChatId: string | null) {
@@ -120,11 +133,64 @@ export class SettingsService {
       }
       data.telegramChatId = next;
     }
+    if (dto.punchCheckInAlertAt !== undefined) {
+      data.punchCheckInAlertAt = this.optionalHhMm(dto.punchCheckInAlertAt, 'punchCheckInAlertAt');
+    }
+    if (dto.punchCheckOutAlertAt !== undefined) {
+      data.punchCheckOutAlertAt = this.optionalHhMm(dto.punchCheckOutAlertAt, 'punchCheckOutAlertAt');
+    }
+    if (dto.punchCheckInOffsetMin !== undefined) {
+      data.punchCheckInOffsetMin = dto.punchCheckInOffsetMin;
+    }
+    if (dto.punchCheckOutOffsetMin !== undefined) {
+      data.punchCheckOutOffsetMin = dto.punchCheckOutOffsetMin;
+    }
     const row = await this.prisma.platformSettings.update({
       where: { id: PLATFORM_ID },
       data,
     });
     return this.mapPlatform(row);
+  }
+
+  private attendanceNetworkView(officeIpAllowlist: string[]) {
+    return {
+      officeIpAllowlist,
+      serverAllowlistActive: Boolean(process.env.ATTENDANCE_IP_ALLOWLIST?.split(',').some((value) => value.trim())),
+    };
+  }
+
+  async getAttendanceNetwork() {
+    const row = await this.ensurePlatform();
+    return this.attendanceNetworkView(row.attendanceIpAllowlist);
+  }
+
+  async patchAttendanceNetwork(input: string[], actorId: string) {
+    let officeIpAllowlist: string[];
+    try {
+      officeIpAllowlist = [...new Set(input.flatMap((entry) => {
+        if (entry.includes(',') || !entry.trim()) throw new Error('Invalid office network');
+        return parseIpRanges(entry, 'Office IP allowlist').map(({ value }) => value);
+      }))];
+    } catch {
+      throw new BadRequestException('Enter one valid IPv4 or IPv6 address or CIDR per entry. A /0 range is not allowed.');
+    }
+    await this.ensurePlatform();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.platformSettings.update({
+        where: { id: PLATFORM_ID },
+        data: { attendanceIpAllowlist: officeIpAllowlist },
+      });
+      await tx.auditLog.create({
+        data: {
+          module: 'settings',
+          action: 'attendance_ip_allowlist_update',
+          actorId,
+          targetId: PLATFORM_ID,
+          detail: `Saved attendance IP allowlist (${officeIpAllowlist.length} entries)`,
+        },
+      });
+    });
+    return this.attendanceNetworkView(officeIpAllowlist);
   }
 
   private mapOffice(row: {

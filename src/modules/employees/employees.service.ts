@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   BadRequestException,
   ConflictException,
@@ -27,7 +28,10 @@ const employeeInclude = {
 
 @Injectable()
 export class EmployeesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async updateBirthdayPrivacy(employeeId: string | null, showBirthdayToColleagues: boolean) {
     if (!employeeId) throw new ForbiddenException('An employee profile is required');
@@ -194,8 +198,11 @@ export class EmployeesService {
     }
     try {
       const emp = await this.prisma.$transaction(async (tx) => {
+        const position = dto.positionId
+          ? await tx.position.findUnique({ where: { id: dto.positionId }, select: { jobLevel: true } })
+          : null;
         const created = await tx.employee.create({
-          data: this.toCreateData(dto),
+          data: { ...this.toCreateData(dto), jobLevel: position?.jobLevel ?? dto.jobLevel },
         });
         if (dto.relatedUser) {
           await this.createUserForEmployee(tx, created, dto.relatedUser, user);
@@ -448,10 +455,20 @@ export class EmployeesService {
       throw new ForbiddenException('Missing permission: employees:edit');
     }
     try {
-      const emp = await this.prisma.employee.update({
-        where: { id },
-        data: this.toUpdateData(dto),
-        include: employeeInclude,
+      const emp = await this.prisma.$transaction(async (tx) => {
+        const emp = await tx.employee.update({
+          where: { id },
+          data: this.toUpdateData(dto),
+          include: employeeInclude,
+        });
+        if (emp.managerId !== existing.managerId || emp.departmentId !== existing.departmentId || emp.positionId !== existing.positionId) {
+          await this.notifications.recordForEmployees(tx, [emp.id], payload.sub, {
+            title: 'Employment profile updated',
+            message: 'Open your profile to review your work information.',
+            link: '/profile',
+          });
+        }
+        return emp;
       });
       await this.prisma.auditLog.create({
         data: {
@@ -572,6 +589,7 @@ export class EmployeesService {
         ? { connect: { id: dto.departmentId } }
         : { disconnect: true };
     }
+    if (dto.jobLevel !== undefined) data.jobLevel = dto.jobLevel;
     if (dto.positionId !== undefined) {
       data.position = dto.positionId
         ? { connect: { id: dto.positionId } }

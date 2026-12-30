@@ -53,16 +53,15 @@ VITE_API_BASE_URL=http://localhost:3001/api
 | `manager@psc.local` | `Password123!` | manager, employee |
 | `employee@psc.local` | `Password123!` | employee |
 
-Privileged roles receive a **2FA challenge** on login. Local/UAT demo OTP: `123456`. Production uses authenticator TOTP and rejects seed passwords.
+Login returns tokens for every role. Production rejects seed passwords.
 
 Employee IDs match SPA personas (`emp-01`, `emp-04`, `emp-06`, `emp-03`, `emp-10`).
 
 ## Auth flow
 
-1. `POST /api/auth/login` → tokens **or** `{ requires2FA, challengeToken }`
-2. `POST /api/auth/2fa/verify` with OTP
-3. `Authorization: Bearer <accessToken>` on subsequent calls
-4. `POST /api/auth/refresh` / `POST /api/auth/logout`
+1. `POST /api/auth/login` → tokens
+2. `Authorization: Bearer <accessToken>` on subsequent calls
+3. `POST /api/auth/refresh` / `POST /api/auth/logout`
 
 RBAC uses the same Module × Action × Scope matrix as the SPA (`src/common/roles`).
 
@@ -98,3 +97,13 @@ With `REDIS_ENABLED=true` and Redis up:
 ## Env
 
 See `.env.example` for `DATABASE_URL`, `JWT_*`, `REDIS_*`, `SWAGGER_ENABLED`, `TELEGRAM_BOT_TOKEN`.
+
+### Firebase web push
+
+Use the existing PSC HRM Firebase web app. In Firebase Project settings, copy the public web config and generate a Web Push certificate key under Cloud Messaging. Set `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, and `VITE_FIREBASE_VAPID_KEY` in the frontend build environment before deploying the HTTPS site.
+
+Store the Firebase Admin service-account JSON for the same project on the server only. Set `FIREBASE_CREDENTIALS_PATH` to that file, or inline it as `FIREBASE_SERVICE_ACCOUNT_JSON`. Keep it out of the frontend and source control. Deploy the Prisma migration before enabling push on the backend.
+
+In **Notifications**, select **Enable browser push**, allow permission, and select **Send FCM test**. **Copy FCM token** copies the current browser’s token for diagnosing delivery. Notification sound is a per-account preference on the current browser. Background notification sound is controlled by the browser and operating system.
+
+Workflow alerts are saved in the recipient's Notifications inbox. When Firebase push is configured, an outbox worker claims committed alerts, groups pending push messages per recipient, and retries temporary failures. Push payloads contain no workflow details. Apply `20261229105000_notification_push_outbox` before deploying the workflow notification update.

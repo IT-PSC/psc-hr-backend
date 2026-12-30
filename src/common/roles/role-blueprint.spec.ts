@@ -1,8 +1,9 @@
-import { can, filterByScope, getScope, hasRole } from './can';
+import { can, filterByScope, getScope, hasRole, setPermissionsOverride } from './can';
 import {
   AP_FUNCTION_MODULES,
   FINANCE_FUNCTION_MODULES,
   ROLE_PERMISSIONS,
+  migrateRolePermissions,
 } from './matrix';
 import { reportingTeamIds } from './reporting-team';
 import type { Action, AppRole, CurrentUser, Module, Scope } from './types';
@@ -28,18 +29,22 @@ const MONEY: Module[] = [
 ];
 
 describe('role blueprint', () => {
-  it('keeps the 428-grant authorization baseline', () => {
+  afterEach(() => {
+    setPermissionsOverride(null);
+  });
+
+  it('keeps the full System Admin grant baseline', () => {
     const counts = Object.fromEntries(
       Object.entries(ROLE_PERMISSIONS).map(([role, perms]) => [role, perms.length]),
     );
     expect(counts).toEqual({
-      employee: 41,
+      employee: 42,
       manager: 53,
       hr: 104,
-      finance_manager: 112,
-      system_admin: 118,
+      finance_manager: 54,
+      system_admin: 407,
     });
-    expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(428);
+    expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(660);
   });
 
   it.each<[string, CurrentUser, Module, Scope | null]>([
@@ -47,13 +52,16 @@ describe('role blueprint', () => {
     ['hr', hr, 'payroll', 'company'],
     ['hr', hr, 'employee_relations', 'company'],
     ['hr', hr, 'roles', null],
-    ['finance', finance, 'employees', 'company'],
-    ['finance', finance, 'attendance', 'company'],
-    ['finance', finance, 'overtime', 'company'],
-    ['finance', finance, 'organization', 'company'],
+    ['finance', finance, 'employees', 'own'],
+    ['finance', finance, 'attendance', 'own'],
+    ['finance', finance, 'overtime', 'own'],
+    ['finance', finance, 'organization', null],
     ['finance', finance, 'recruitment', null],
     ['finance', finance, 'employee_relations', null],
     ['finance', finance, 'roles', null],
+    ['finance', finance, 'payslip', 'own'],
+    ['finance', finance, 'payroll', 'company'],
+    ['finance', finance, 'finance_payroll', 'company'],
     ['manager', manager, 'employees', 'team'],
     ['manager', manager, 'contracts', 'team'],
     ['manager', manager, 'probation', 'team'],
@@ -73,16 +81,22 @@ describe('role blueprint', () => {
     expect(getScope(user, module, 'view')).toBe(scope);
   });
 
-  it('limits finance and AP to Finance and System Admin', () => {
+  it('limits accounting and AP to System Admin; Finance keeps employee payroll payment', () => {
     for (const mod of MONEY) {
       for (const user of [hr, manager, employee]) {
         expect(can(user, mod, 'view')).toBe(false);
       }
-      expect(can(finance, mod, 'view')).toBe(true);
       expect(can(admin, mod, 'view')).toBe(true);
     }
-    expect(can(finance, 'finance_ledger', 'edit')).toBe(true);
-    expect(can(finance, 'ap_requests', 'approve')).toBe(true);
+    expect(can(finance, 'finance', 'view')).toBe(true);
+    expect(can(finance, 'finance_payroll', 'view')).toBe(true);
+    expect(can(finance, 'finance_payroll', 'edit')).toBe(true);
+    expect(can(finance, 'finance_tax', 'view')).toBe(true);
+    expect(can(finance, 'finance_reports', 'view')).toBe(true);
+    expect(can(finance, 'finance_ledger', 'view')).toBe(false);
+    expect(can(finance, 'finance_ledger', 'edit')).toBe(false);
+    expect(can(finance, 'accounts_payable', 'view')).toBe(false);
+    expect(can(finance, 'ap_requests', 'approve')).toBe(false);
     expect(can(finance, 'finance', 'edit')).toBe(false);
     expect(can(admin, 'finance_ledger', 'approve')).toBe(true);
     expect(can(admin, 'ap_requests', 'approve')).toBe(true);
@@ -97,10 +111,22 @@ describe('role blueprint', () => {
     expect(can(finance, 'payroll', 'edit')).toBe(true);
     expect(can(finance, 'payroll', 'approve')).toBe(false);
     expect(can(admin, 'payroll', 'approve')).toBe(true);
-    expect(can(admin, 'payroll', 'edit')).toBe(false);
+    expect(can(admin, 'payroll', 'edit')).toBe(true);
     expect(can(admin, 'payroll', 'manage_settings')).toBe(true);
+    expect(can(admin, 'attendance', 'manage_settings')).toBe(true);
+    expect(can(admin, 'leave', 'manage_settings')).toBe(true);
+    expect(getScope(admin, 'settings', 'manage_settings')).toBe('company');
+    expect(getScope(admin, 'attendance', 'manage_settings')).toBe('company');
+    expect(getScope(admin, 'leave', 'manage_settings')).toBe('company');
+    expect(getScope(admin, 'payroll', 'manage_settings')).toBe('company');
+    expect(getScope(admin, 'users', 'manage_settings')).toBe('company');
+    expect(getScope(admin, 'roles', 'manage_settings')).toBe('company');
     expect(getScope(admin, 'profile', 'view')).toBe('own');
-    expect(can(admin, 'employees', 'edit')).toBe(false);
+    expect(can(admin, 'employees', 'edit')).toBe(true);
+    expect(can(admin, 'employees', 'create')).toBe(true);
+    expect(can(admin, 'employees', 'delete')).toBe(true);
+    expect(can(admin, 'leave', 'approve')).toBe(true);
+    expect(can(admin, 'documents', 'edit')).toBe(true);
   });
 
   it('keeps the audit log append-only, readable by System Admin only', () => {
@@ -113,6 +139,37 @@ describe('role blueprint', () => {
     }
   });
 
+  it('lets System Admin grant audit log view to each role below it', () => {
+    const saved = migrateRolePermissions({
+      hr: [
+        ...ROLE_PERMISSIONS.hr,
+        { module: 'audit_log', action: 'view', scope: 'company' },
+        { module: 'audit_log', action: 'edit', scope: 'company' },
+      ],
+      finance_manager: [
+        ...ROLE_PERMISSIONS.finance_manager,
+        { module: 'audit_log', action: 'view', scope: 'company' },
+      ],
+      manager: [
+        ...ROLE_PERMISSIONS.manager,
+        { module: 'audit_log', action: 'view', scope: 'company' },
+      ],
+      employee: [
+        ...ROLE_PERMISSIONS.employee,
+        { module: 'audit_log', action: 'view', scope: 'company' },
+      ],
+    });
+    expect(saved.hr.some((perm) => perm.module === 'audit_log' && perm.action === 'view')).toBe(true);
+    expect(saved.hr.some((perm) => perm.module === 'audit_log' && perm.action === 'edit')).toBe(false);
+    setPermissionsOverride(saved);
+    expect(can(hr, 'audit_log', 'view')).toBe(true);
+    expect(can(hr, 'audit_log', 'edit')).toBe(false);
+    expect(can(finance, 'audit_log', 'view')).toBe(true);
+    expect(can(manager, 'audit_log', 'view')).toBe(true);
+    expect(can(employee, 'audit_log', 'view')).toBe(true);
+    setPermissionsOverride(null);
+  });
+
   it('filters rows to self and team', () => {
     const rows = ['emp-me', 'emp-report', 'emp-other'].map((employeeId) => ({
       employeeId,
@@ -122,6 +179,22 @@ describe('role blueprint', () => {
     expect(ids(employee)).toEqual(['emp-me']);
     expect(ids(manager)).toEqual(['emp-me', 'emp-report']);
     expect(ids(hr)).toHaveLength(3);
+  });
+
+  it('keeps live grants saved for another role', () => {
+    const saved = migrateRolePermissions({
+      hr: [
+        { module: 'employees', action: 'view', scope: 'company' },
+        { module: 'finance', action: 'view', scope: 'company' },
+      ],
+    });
+    expect(saved.hr.some((perm) => perm.module === 'employees' && perm.action === 'edit')).toBe(false);
+    expect(saved.hr.some((perm) => perm.module === 'finance' && perm.action === 'view')).toBe(true);
+    setPermissionsOverride(saved);
+    expect(can(hr, 'employees', 'view')).toBe(true);
+    expect(can(hr, 'employees', 'edit')).toBe(false);
+    expect(can(hr, 'finance', 'view')).toBe(true);
+    setPermissionsOverride(null);
   });
 
   it('does not let System Admin inherit HR, Manager, or Finance identity', () => {

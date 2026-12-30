@@ -24,6 +24,9 @@ describe('telegram bot start link', () => {
     expect(telegramStartUrl('PSC_Workplace_Bot')).toBe(
       'https://t.me/PSC_Workplace_Bot?start=connect',
     );
+    expect(telegramStartUrl('PSC_Workplace_Bot', 'abc123')).toBe(
+      'https://t.me/PSC_Workplace_Bot?start=abc123',
+    );
   });
 
   it('prefers TELEGRAM_BOT_USERNAME over getMe', async () => {

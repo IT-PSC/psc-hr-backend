@@ -1,6 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { DynamicModule, Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { redisConnectionOptions } from '../../common/redis-connection';
 import { ExportsProcessor } from '../../workers/processors/exports.processor';
 import { PunchRemindersProcessor } from '../../workers/processors/punch-reminders.processor';
 import { TelegramProcessor } from '../../workers/processors/telegram.processor';
@@ -37,15 +37,8 @@ export class QueueModule {
         NotificationsModule,
         FilesModule,
         BullModule.forRootAsync({
-          imports: [ConfigModule],
-          inject: [ConfigService],
-          useFactory: (config: ConfigService) => ({
-            connection: {
-              host: config.get<string>('REDIS_HOST') ?? '127.0.0.1',
-              port: Number(config.get<string>('REDIS_PORT') ?? 6379),
-              password: config.get<string>('REDIS_PASSWORD') || undefined,
-              maxRetriesPerRequest: null,
-            },
+          useFactory: () => ({
+            connection: { ...redisConnectionOptions(), maxRetriesPerRequest: null },
           }),
         }),
         BullModule.registerQueue(

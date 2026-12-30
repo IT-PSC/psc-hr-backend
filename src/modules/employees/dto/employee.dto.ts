@@ -9,6 +9,8 @@ import {
   IsDateString,
   IsEmail,
   IsNumber,
+  IsInt,
+  Max,
   IsObject,
   IsOptional,
   IsString,
@@ -52,6 +54,13 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsString()
   positionId?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 10, nullable: true, type: Number })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  jobLevel?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

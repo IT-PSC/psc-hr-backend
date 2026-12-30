@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import Redis from 'ioredis';
+import { redisConnectionOptions } from './common/redis-connection';
 import { PrismaService } from './common/prisma/prisma.service';
 
 @Injectable()
@@ -20,13 +21,14 @@ export class AppService {
     let redis: 'up' | 'down' | 'disabled' = redisEnabled ? 'down' : 'disabled';
     if (redisEnabled) {
       const client = new Redis({
-        host: process.env.REDIS_HOST ?? '127.0.0.1',
-        port: Number(process.env.REDIS_PORT ?? 6379),
-        password: process.env.REDIS_PASSWORD || undefined,
+        ...redisConnectionOptions(),
         lazyConnect: true,
         maxRetriesPerRequest: 1,
         connectTimeout: 1500,
+        commandTimeout: 1500,
+        retryStrategy: () => null,
       });
+      client.on('error', () => undefined);
       try {
         await client.connect();
         const pong = await client.ping();

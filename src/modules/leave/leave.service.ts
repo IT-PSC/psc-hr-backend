@@ -12,6 +12,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { can, filterByScope, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { ApprovalsService } from '../approvals/approvals.service';
+import { assertSalaryPeriodRangeOpen } from '../../common/payroll-lock';
 import {
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
@@ -277,6 +278,7 @@ export class LeaveService {
       throw new ForbiddenException('Missing permission: leave:create');
     }
     await this.validateDates(dto);
+    await assertSalaryPeriodRangeOpen(this.prisma, dto.startDate, dto.endDate);
 
     const leaveType = await this.prisma.leaveType.findUnique({
       where: { id: dto.leaveTypeId },
@@ -348,6 +350,7 @@ export class LeaveService {
       throw new BadRequestException('Only pending requests can be edited');
     }
     await this.validateDates(dto);
+    await assertSalaryPeriodRangeOpen(this.prisma, dto.startDate, dto.endDate);
     const leaveType = await this.prisma.leaveType.findUnique({
       where: { id: dto.leaveTypeId },
     });
@@ -454,6 +457,14 @@ export class LeaveService {
     actorId: string,
     note?: string,
   ) {
+    const existing = await tx.leaveRequest.findUnique({ where: { id: leaveRequestId } });
+    if (existing && decision === 'approved') {
+      await assertSalaryPeriodRangeOpen(
+        this.prisma,
+        existing.startDate,
+        existing.endDate,
+      );
+    }
     const updated = await tx.leaveRequest.updateMany({
       where: { id: leaveRequestId, status: 'pending' },
       data: {
@@ -489,7 +500,14 @@ export class LeaveService {
   private assertLeaveCatalog(user: CurrentUser, action: 'create' | 'edit') {
     const scope = getScope(user, 'leave', action);
     const settingsScope = getScope(user, 'leave', 'manage_settings');
-    if (scope === 'company' || settingsScope === 'company') return;
+    const companySettings = getScope(user, 'settings', 'manage_settings');
+    if (
+      scope === 'company' ||
+      settingsScope === 'company' ||
+      companySettings === 'company'
+    ) {
+      return;
+    }
     throw new ForbiddenException(
       `Missing company permission: leave:${action}`,
     );

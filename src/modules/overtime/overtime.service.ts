@@ -13,6 +13,7 @@ import { can, filterByScope, getScope } from '../../common/roles/can';
 import type { CurrentUser, JwtPayload } from '../../common/roles/types';
 import { todayYmdPhnomPenh } from '../../common/time/phnom-penh';
 import { ApprovalsService } from '../approvals/approvals.service';
+import { assertSalaryPeriodOpen } from '../../common/payroll-lock';
 import { CreateOvertimeDto, OvertimeListQueryDto } from './dto/overtime.dto';
 
 @Injectable()
@@ -147,6 +148,7 @@ export class OvertimeService {
     if (!reason || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== dto.date) {
       throw new BadRequestException('A valid overtime date and reason are required');
     }
+    await assertSalaryPeriodOpen(this.prisma, dto.date);
     const startAt = dto.startAt ? new Date(dto.startAt) : null;
     const endAt = dto.endAt ? new Date(dto.endAt) : null;
     if (Boolean(startAt) !== Boolean(endAt) || (startAt && endAt && (

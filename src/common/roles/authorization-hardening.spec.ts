@@ -45,12 +45,13 @@ describe('authorization hardening field policy', () => {
     expect(presented.relatedUser).toBeNull();
   });
 
-  it('lets finance see payroll compensation without HR identity fields', () => {
-    expect(canViewSalary(finance, 'emp-report')).toBe(true);
+  it('lets finance see company payroll totals without peer HR identity fields', () => {
+    expect(canViewSalary(finance)).toBe(true);
+    expect(canViewSalary(finance, 'emp-report')).toBe(false);
     expect(canViewEmployeePrivateData(finance, 'emp-report')).toBe(false);
     const presented = presentEmployeeRecord(finance, peer, 'emp-report');
-    expect(presented.baseSalary).toBe(800);
-    expect(presented.bankAccount).toBe('ACC-1');
+    expect(presented.baseSalary).toBeNull();
+    expect(presented.bankAccount).toBeNull();
     expect(presented.idNumber).toBe('');
   });
 
@@ -66,13 +67,13 @@ describe('authorization hardening field policy', () => {
     );
   });
 
-  it('keeps System Admin personal profile own and denies leave approval', () => {
+  it('keeps System Admin personal profile own and grants full operational CRUD', () => {
     expect(can(admin, 'profile', 'view', { employeeId: 'emp-report' })).toBe(false);
-    expect(can(admin, 'leave', 'approve')).toBe(false);
+    expect(can(admin, 'leave', 'approve')).toBe(true);
     expect(can(admin, 'payroll', 'approve')).toBe(true);
-    expect(can(admin, 'employees', 'edit')).toBe(false);
+    expect(can(admin, 'employees', 'edit')).toBe(true);
     expect(can(admin, 'documents', 'view')).toBe(true);
-    expect(can(admin, 'documents', 'edit')).toBe(false);
+    expect(can(admin, 'documents', 'edit')).toBe(true);
     expect(can(hr, 'documents', 'edit')).toBe(true);
     expect(can(finance, 'documents', 'view', { employeeId: 'emp-report' })).toBe(
       false,

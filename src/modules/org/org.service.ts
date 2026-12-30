@@ -301,6 +301,7 @@ export class OrgService {
           code: dto.code,
           name: dto.name,
           nameKm: dto.nameKm,
+          jobLevel: dto.jobLevel,
           companyId: dto.companyId ?? undefined,
           departmentId: dto.departmentId ?? undefined,
           status: dto.status ?? 'active',
@@ -323,6 +324,7 @@ export class OrgService {
           ...(dto.code !== undefined ? { code: dto.code } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.nameKm !== undefined ? { nameKm: dto.nameKm } : {}),
+          jobLevel: dto.jobLevel,
           ...(dto.companyId !== undefined ? { companyId: dto.companyId } : {}),
           ...(dto.departmentId !== undefined
             ? { departmentId: dto.departmentId }

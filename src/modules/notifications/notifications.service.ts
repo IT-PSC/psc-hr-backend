@@ -4,15 +4,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomBytes } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { can, getScope } from '../../common/roles/can';
-import type { CurrentUser, JwtPayload } from '../../common/roles/types';
+import { can, getScope, isFinanceApproverOnly } from '../../common/roles/can';
+import type { CurrentUser, JwtPayload, Module } from '../../common/roles/types';
 import {
   resolveTelegramBotUsername,
   telegramStartUrl,
 } from './telegram-bot';
 import { resolveTelegramChatId } from './telegram-chat';
+import { NotificationPushService } from './notification-push.service';
 import { sendTelegramMessage } from './telegram-send';
 
 export const DEFAULT_NOTIFICATION_SETTINGS = {
@@ -26,6 +28,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS = {
 
 export type CreateNotificationInput = {
   userId: string;
+  dedupKey?: string;
   title: string;
   titleKm?: string;
   message: string;
@@ -38,9 +41,12 @@ export type CreateNotificationInput = {
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly push: NotificationPushService,
+  ) {}
 
-  private toCurrentUser(payload: JwtPayload): CurrentUser {
+  toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
       employeeId: payload.employeeId ?? '',
       roles: payload.roles ?? [],
@@ -92,20 +98,115 @@ export class NotificationsService {
   }
 
   async createInternal(input: CreateNotificationInput) {
-    const row = await this.prisma.notification.create({
-      data: {
-        userId: input.userId,
-        title: input.title,
-        titleKm: input.titleKm ?? '',
-        message: input.message,
-        messageKm: input.messageKm ?? '',
-        type: input.type ?? 'info',
-        link: input.link,
-        approvalRequestId: input.approvalRequestId,
-        meta: input.meta,
-      },
-    });
+    const data = {
+      userId: input.userId,
+      title: input.title,
+      titleKm: input.titleKm ?? '',
+      message: input.message,
+      messageKm: input.messageKm ?? '',
+      type: input.type ?? 'info',
+      link: input.link,
+      approvalRequestId: input.approvalRequestId,
+      meta: input.meta,
+      dedupKey: input.dedupKey,
+      pushAt: this.push.configured ? new Date() : null,
+    };
+    const row = input.dedupKey
+      ? await this.prisma.notification.upsert({
+          where: {
+            userId_dedupKey: {
+              userId: input.userId,
+              dedupKey: input.dedupKey,
+            },
+          },
+          create: data,
+          update: {},
+        })
+      : await this.prisma.notification.create({ data });
+    if (!input.dedupKey || !row.read) this.push.kick();
     return this.map(row);
+  }
+
+  async recordForEmployees(
+    tx: Prisma.TransactionClient,
+    employeeIds: (string | null | undefined)[],
+    actorId: string,
+    notice: Omit<CreateNotificationInput, 'userId'>,
+  ) {
+    const ids = [...new Set(employeeIds.filter((id): id is string => Boolean(id)))];
+    if (!ids.length) return;
+    const users = await tx.user.findMany({
+      where: { active: true, employeeId: { in: ids }, id: { not: actorId } },
+      select: { id: true },
+    });
+    await this.recordForUsers(tx, users.map(({ id }) => id), notice);
+  }
+
+  async recordForAudience(
+    tx: Prisma.TransactionClient,
+    module: Module,
+    actorId: string,
+    notice: Omit<CreateNotificationInput, 'userId'>,
+    options: {
+      departmentId?: string;
+      reviewerFor?: string;
+      approvalType?: string;
+      assignedTo?: string;
+      counterpartId?: string;
+    } = {},
+  ) {
+    const { departmentId, reviewerFor, approvalType, assignedTo, counterpartId } = options;
+    const users = await tx.user.findMany({
+      where: { active: true, id: { not: actorId }, employee: departmentId ? { departmentId } : undefined },
+      select: { id: true, employeeId: true, roles: { select: { role: true } } },
+    });
+    const managers = new Set<string>();
+    const counterpartManagers = new Set<string>();
+    if (reviewerFor && module === 'approvals') {
+      const reporting = await tx.employee.findMany({ select: { id: true, managerId: true } });
+      const parents = new Map(reporting.map(({ id, managerId }) => [id, managerId]));
+      const collect = (employeeId: string, result: Set<string>) => {
+        let parent = parents.get(employeeId);
+        while (parent && parent !== employeeId && !result.has(parent)) {
+          result.add(parent);
+          parent = parents.get(parent);
+        }
+      };
+      collect(reviewerFor, managers);
+      if (counterpartId) collect(counterpartId, counterpartManagers);
+    }
+    const recipients = users.filter((account) => {
+      const user: CurrentUser = { employeeId: account.employeeId ?? '', roles: account.roles.map(({ role }) => role) };
+      if (!can(user, module, 'view') || account.employeeId === reviewerFor || account.id === reviewerFor) return false;
+      if (!reviewerFor) return true;
+      if (module === 'helpdesk') {
+        return can(user, module, 'edit') && (!assignedTo || account.employeeId === assignedTo || account.id === assignedTo);
+      }
+      if (isFinanceApproverOnly(user) && approvalType !== 'payroll' && approvalType !== 'expense') return false;
+      const scope = getScope(user, 'approvals', 'approve');
+      return scope === 'company' || (scope === 'team' && managers.has(user.employeeId) &&
+        (!counterpartId || user.employeeId === counterpartId || counterpartManagers.has(user.employeeId)));
+    });
+    await this.recordForUsers(tx, recipients.map(({ id }) => id), notice);
+  }
+
+  private async recordForUsers(
+    tx: Prisma.TransactionClient,
+    userIds: string[],
+    notice: Omit<CreateNotificationInput, 'userId'>,
+  ) {
+    if (!userIds.length) return;
+    const pushAt = this.push.configured ? new Date() : null;
+    await tx.notification.createMany({
+      data: userIds.map((userId) => ({
+        ...notice, userId, pushAt,
+        titleKm: notice.titleKm || notice.title,
+        messageKm: notice.messageKm || notice.message,
+      })),
+      skipDuplicates: true,
+    });
+    // Wait for the surrounding ticket/reply transaction to commit before sending.
+    if (pushAt) setTimeout(() => this.push.kick(), 150);
   }
 
   /** Notify employee (or user) after leave/approval decisions, etc. */
@@ -208,7 +309,35 @@ export class NotificationsService {
     );
   }
 
+  private async ensureTelegramLinkCode(userId: string) {
+    const existing = await this.prisma.notificationPreference.findUnique({
+      where: { userId },
+    });
+    const stillValid =
+      existing?.telegramLinkCode &&
+      existing.telegramLinkExpiresAt &&
+      existing.telegramLinkExpiresAt.getTime() > Date.now();
+    if (stillValid) return existing.telegramLinkCode as string;
+    const code = randomBytes(6).toString('hex');
+    const expires = new Date(Date.now() + 30 * 60 * 1000);
+    await this.prisma.notificationPreference.upsert({
+      where: { userId },
+      create: {
+        userId,
+        settings: DEFAULT_NOTIFICATION_SETTINGS as unknown as Prisma.InputJsonValue,
+        telegramLinkCode: code,
+        telegramLinkExpiresAt: expires,
+      },
+      update: {
+        telegramLinkCode: code,
+        telegramLinkExpiresAt: expires,
+      },
+    });
+    return code;
+  }
+
   async getSettings(payload: JwtPayload) {
+    const linkCode = await this.ensureTelegramLinkCode(payload.sub);
     const pref = await this.prisma.notificationPreference.findUnique({
       where: { userId: payload.sub },
     });
@@ -219,11 +348,14 @@ export class NotificationsService {
     );
     return {
       settings: (pref?.settings as object) ?? DEFAULT_NOTIFICATION_SETTINGS,
-      telegramChatId: assigned.chatId,
+      telegramChatId: pref?.telegramLinked
+        ? pref.telegramChatId
+        : assigned.chatId,
       telegramChatIdSource: assigned.source,
       telegramEnabled: pref?.telegramEnabled ?? false,
+      telegramLinked: pref?.telegramLinked ?? false,
       telegramBotUsername: botUsername,
-      telegramStartUrl: telegramStartUrl(botUsername),
+      telegramStartUrl: telegramStartUrl(botUsername, linkCode),
     };
   }
 
@@ -255,17 +387,16 @@ export class NotificationsService {
       );
     }
     const assigned = await this.resolveAssignedTelegramChat();
-    if (body.telegramEnabled && !assigned.chatId) {
-      throw new BadRequestException(
-        'HR Admin or System Admin must set a Telegram chat id, or TELEGRAM_DEFAULT_CHAT_ID must be configured',
-      );
-    }
+    const linkedChat =
+      existing?.telegramLinked && existing.telegramChatId
+        ? existing.telegramChatId
+        : assigned.chatId ?? existing?.telegramChatId ?? null;
     const pref = await this.prisma.notificationPreference.upsert({
       where: { userId: payload.sub },
       create: {
         userId: payload.sub,
         settings: settings as Prisma.InputJsonValue,
-        telegramChatId: assigned.chatId,
+        telegramChatId: linkedChat,
         telegramEnabled: body.telegramEnabled ?? false,
       },
       update: {
@@ -275,20 +406,22 @@ export class NotificationsService {
         ...(body.telegramEnabled !== undefined
           ? { telegramEnabled: body.telegramEnabled }
           : {}),
-        telegramChatId: assigned.chatId,
+        telegramChatId: linkedChat,
       },
     });
     const botUsername = await resolveTelegramBotUsername(
       process.env.TELEGRAM_BOT_TOKEN,
       process.env.TELEGRAM_BOT_USERNAME,
     );
+    const linkCode = await this.ensureTelegramLinkCode(payload.sub);
     return {
       settings: pref.settings as object,
-      telegramChatId: assigned.chatId,
+      telegramChatId: pref.telegramLinked ? pref.telegramChatId : assigned.chatId,
       telegramChatIdSource: assigned.source,
       telegramEnabled: pref.telegramEnabled,
+      telegramLinked: pref.telegramLinked,
       telegramBotUsername: botUsername,
-      telegramStartUrl: telegramStartUrl(botUsername),
+      telegramStartUrl: telegramStartUrl(botUsername, linkCode),
     };
   }
 
@@ -297,6 +430,7 @@ export class NotificationsService {
       where: { userId },
     });
     if (!pref?.telegramEnabled) return null;
+    if (pref.telegramLinked && pref.telegramChatId) return pref.telegramChatId;
     const assigned = await this.resolveAssignedTelegramChat();
     return assigned.chatId;
   }
@@ -312,7 +446,7 @@ export class NotificationsService {
     const chatId = await this.getTelegramTarget(payload.sub);
     if (!chatId) {
       throw new BadRequestException(
-        'Enable Telegram after HR Admin or System Admin has assigned a chat id',
+        'Link your Telegram chat with Connect, or ask HR Admin or System Admin to assign a company chat id',
       );
     }
     const token = process.env.TELEGRAM_BOT_TOKEN?.trim();

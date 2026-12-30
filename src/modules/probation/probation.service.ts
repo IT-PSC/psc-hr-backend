@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ForbiddenException,
   Injectable,
@@ -68,7 +69,10 @@ const DEFAULT_PROBATION_SETTINGS = {
 
 @Injectable()
 export class ProbationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -237,16 +241,27 @@ export class ProbationService {
     else if (dto.finalDecision === 'extend') status = 'extended';
     else if (dto.finalDecision === 'terminate') status = 'terminated';
 
-    const row = await this.prisma.probationCase.update({
-      where: { id },
-      data: {
-        finalDecision: dto.finalDecision,
-        decisionRemarks: dto.decisionRemarks,
-        extensionMonths: dto.extensionMonths,
-        endDate: dto.endDate ?? existing.endDate,
-        status,
-        progressPercent: dto.finalDecision === 'confirm' ? 100 : existing.progressPercent,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.probationCase.update({
+        where: { id },
+        data: {
+          finalDecision: dto.finalDecision,
+          decisionRemarks: dto.decisionRemarks,
+          extensionMonths: dto.extensionMonths,
+          endDate: dto.endDate ?? existing.endDate,
+          status,
+          progressPercent: dto.finalDecision === 'confirm' ? 100 : existing.progressPercent,
+        },
+      });
+      if (existing.status !== row.status) {
+        await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+          title: 'Probation decision recorded',
+          message: 'Open your profile to review the update.',
+          link: '/profile',
+          dedupKey: `probation-decision:${row.id}:${row.status}`,
+        });
+      }
+      return row;
     });
     return this.mapCase(row);
   }

@@ -35,8 +35,8 @@ export class LeaveController {
   }
 
   @Post('types')
-  @RequirePermission('leave', 'create')
-  @ApiOperation({ summary: 'Create a leave type (company leave:create)' })
+  @RequirePermission('settings', 'manage_settings')
+  @ApiOperation({ summary: 'Create a leave type (HR Admin or System Admin)' })
   createType(
     @Body() dto: CreateLeaveTypeDto,
     @CurrentUser() user: JwtPayload,
@@ -45,8 +45,8 @@ export class LeaveController {
   }
 
   @Patch('types/:id')
-  @RequirePermission('leave', 'edit')
-  @ApiOperation({ summary: 'Update a leave type' })
+  @RequirePermission('settings', 'manage_settings')
+  @ApiOperation({ summary: 'Update a leave type (HR Admin or System Admin)' })
   updateType(
     @Param('id') id: string,
     @Body() dto: UpdateLeaveTypeDto,
@@ -56,7 +56,7 @@ export class LeaveController {
   }
 
   @Delete('types/:id')
-  @RequirePermission('leave', 'edit')
+  @RequirePermission('settings', 'manage_settings')
   @ApiOperation({
     summary:
       'Delete a leave type when it has no requests or balances (matrix has no leave:delete; gated by leave:edit)',

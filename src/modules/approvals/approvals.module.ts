@@ -17,7 +17,7 @@ import { ApprovalsService } from './approvals.service';
     forwardRef(() => TimeModule),
     forwardRef(() => LifecycleModule),
     forwardRef(() => WorkplaceModule),
-    NotificationsModule,
+    forwardRef(() => NotificationsModule),
   ],
   controllers: [ApprovalsController],
   providers: [ApprovalsService],

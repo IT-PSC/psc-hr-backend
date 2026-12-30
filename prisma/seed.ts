@@ -768,6 +768,14 @@ async function main() {
         dayValue: 0.5,
         isOff: false,
       },
+      {
+        id: 'PM',
+        label: 'Afternoon',
+        labelKm: 'រសៀល',
+        timeRange: '13:00-17:00',
+        dayValue: 0.5,
+        isOff: false,
+      },
     ],
   });
 
@@ -1009,7 +1017,7 @@ async function main() {
       titleKm: 'ការប្រកាសពន្ធប្រចាំខែ',
       category: 'tax',
       dueDate: '2026-11-25',
-      status: 'upcoming',
+      status: 'overdue',
     },
   });
 
@@ -1640,6 +1648,7 @@ async function main() {
       docType: 'other',
       visibility: 'hr_only',
       uploadedById: adminUser.id,
+      expiryDate: new Date('2026-12-20'),
     },
   });
 

@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { redisConnectionOptions } from './redis-connection';
 
 export function assertProductionConfig(env: NodeJS.ProcessEnv = process.env) {
   if (env.NODE_ENV !== 'production') return;
@@ -36,13 +37,14 @@ export async function assertProductionRedis(
   }
 
   const client = new Redis({
-    host: env.REDIS_HOST ?? '127.0.0.1',
-    port: Number(env.REDIS_PORT ?? 6379),
-    password: env.REDIS_PASSWORD || undefined,
+    ...redisConnectionOptions(env),
     lazyConnect: true,
     maxRetriesPerRequest: 1,
     connectTimeout: 1500,
+    commandTimeout: 1500,
+    retryStrategy: () => null,
   });
+  client.on('error', () => undefined);
   try {
     await client.connect();
     const pong = await client.ping();
@@ -50,8 +52,7 @@ export async function assertProductionRedis(
       throw new Error('Redis ping failed in production');
     }
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(`Production boot requires a reachable Redis: ${detail}`);
+    throw new Error('Production boot requires a reachable Redis. Check REDIS_URL or REDIS_HOST and REDIS_PORT.', { cause: err });
   } finally {
     client.disconnect();
   }

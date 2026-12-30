@@ -1,4 +1,6 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -22,12 +24,23 @@ export type UploadedMulterFile = {
   path?: string;
 };
 
+/** Multer defaults filename params to latin1, which turns UTF-8 names into mojibake. */
+export function decodeUploadFileName(name?: string | null): string {
+  if (!name) return '';
+  if ([...name].some((ch) => (ch.codePointAt(0) ?? 0) > 0xff)) return name;
+  const decoded = Buffer.from(name, 'latin1').toString('utf8');
+  if (!decoded || decoded.includes('\uFFFD')) return name;
+  if (Buffer.from(decoded, 'utf8').toString('latin1') !== name) return name;
+  return decoded;
+}
+
 @Injectable()
 export class FilesService {
   private readonly storageRoot: string;
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
     private readonly cloudinary: CloudinaryService,
   ) {
@@ -63,8 +76,8 @@ export class FilesService {
     return {
       id: row.id,
       employeeId: row.employeeId ?? undefined,
-      name: row.originalName,
-      fileName: row.originalName,
+      name: decodeUploadFileName(row.originalName),
+      fileName: decodeUploadFileName(row.originalName),
       type: row.docType,
       mimeType: row.mimeType,
       sizeBytes: row.sizeBytes,
@@ -90,6 +103,10 @@ export class FilesService {
       return (
         row.uploadedById === payload.sub && can(user, 'reports', 'export')
       );
+    }
+    // Policy and legal files are served through the policies module.
+    if (row.docType === 'policy' || row.docType === 'legal') {
+      return false;
     }
 
     const isOwnerEmployee =
@@ -183,7 +200,8 @@ export class FilesService {
       }
     }
 
-    const storedName = `${randomUUID()}-${file.originalname.replace(/[^\w.\-]+/g, '_')}`;
+    const originalName = decodeUploadFileName(file.originalname) || file.originalname;
+    const storedName = `${randomUUID()}-${originalName.replace(/[^\w.\-]+/g, '_')}`;
     const isImage = Boolean(file.mimetype?.startsWith('image/'));
     let storagePath: string;
     let sizeBytes = file.size;
@@ -209,19 +227,29 @@ export class FilesService {
       storagePath = absPath;
     }
 
-    const row = await this.prisma.storedFile.create({
-      data: {
-        employeeId: meta.employeeId,
-        originalName: file.originalname,
-        storedName,
-        mimeType: file.mimetype || 'application/octet-stream',
-        sizeBytes,
-        storagePath,
-        docType: meta.docType ?? 'other',
-        visibility: meta.visibility ?? 'hr_only',
-        uploadedById: payload.sub,
-        expiryDate: meta.expiryDate ? new Date(meta.expiryDate) : null,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.storedFile.create({
+        data: {
+          employeeId: meta.employeeId,
+          originalName,
+          storedName,
+          mimeType: file.mimetype || 'application/octet-stream',
+          sizeBytes,
+          storagePath,
+          docType: meta.docType ?? 'other',
+          visibility: meta.visibility ?? 'hr_only',
+          uploadedById: payload.sub,
+          expiryDate: meta.expiryDate ? new Date(meta.expiryDate) : null,
+        },
+      });
+      if (row.visibility === 'employee_visible') {
+        await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+          title: 'New employee document',
+          message: 'Open your profile to view your documents.',
+          link: '/profile?tab=documents',
+        });
+      }
+      return row;
     });
     return this.map(row);
   }
@@ -247,6 +275,81 @@ export class FilesService {
       height: uploaded.height,
       bytes: uploaded.bytes,
       uploadedBy: payload.sub,
+    };
+  }
+
+  assertPolicyFile(file: UploadedMulterFile) {
+    const name = decodeUploadFileName(file.originalname).toLowerCase();
+    const allowedExt = name.endsWith('.pdf') || name.endsWith('.doc') || name.endsWith('.docx');
+    if (!allowedExt) {
+      throw new BadRequestException('Upload a PDF or Word document (.pdf, .doc, .docx)');
+    }
+    if (!file.buffer && !file.path) {
+      throw new BadRequestException('file is required');
+    }
+  }
+
+  async storePolicyFile(
+    payload: JwtPayload,
+    file: UploadedMulterFile,
+    docType: 'policy' | 'legal',
+  ) {
+    this.assertPolicyFile(file);
+    const originalName = decodeUploadFileName(file.originalname) || file.originalname;
+    const storedName = `${randomUUID()}-${originalName.replace(/[^\w.\-]+/g, '_')}`;
+    const absPath = join(this.storageRoot, storedName);
+    if (file.buffer) {
+      await writeFile(absPath, file.buffer);
+    } else if (file.path) {
+      await copyFile(file.path, absPath);
+      await unlink(file.path).catch(() => undefined);
+    } else {
+      throw new BadRequestException('Empty upload');
+    }
+    const mimeType =
+      file.mimetype ||
+      (originalName.toLowerCase().endsWith('.pdf')
+        ? 'application/pdf'
+        : 'application/octet-stream');
+    const row = await this.prisma.storedFile.create({
+      data: {
+        originalName,
+        storedName,
+        mimeType,
+        sizeBytes: file.size,
+        storagePath: absPath,
+        docType,
+        visibility: 'hr_only',
+        uploadedById: payload.sub,
+      },
+    });
+    return this.map(row);
+  }
+
+  async openStoredFile(id: string) {
+    const row = await this.prisma.storedFile.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!row) throw new NotFoundException('File not found');
+    if (!existsSync(row.storagePath) && !/^https?:\/\//i.test(row.storagePath)) {
+      throw new NotFoundException('File bytes missing on disk');
+    }
+    if (/^https?:\/\//i.test(row.storagePath)) {
+      const remote = await fetch(row.storagePath);
+      if (!remote.ok) {
+        throw new NotFoundException('File bytes missing from remote storage');
+      }
+      const buffer = Buffer.from(await remote.arrayBuffer());
+      return {
+        stream: Readable.from(buffer),
+        mimeType: row.mimeType,
+        fileName: decodeUploadFileName(row.originalName) || row.originalName,
+      };
+    }
+    return {
+      stream: createReadStream(row.storagePath),
+      mimeType: row.mimeType,
+      fileName: decodeUploadFileName(row.originalName) || row.originalName,
     };
   }
 
@@ -309,7 +412,7 @@ export class FilesService {
       return {
         stream: Readable.from(buffer),
         mimeType: row.mimeType,
-        fileName: row.originalName,
+        fileName: decodeUploadFileName(row.originalName) || row.originalName,
       };
     }
 
@@ -319,7 +422,7 @@ export class FilesService {
     return {
       stream: createReadStream(row.storagePath),
       mimeType: row.mimeType,
-      fileName: row.originalName,
+      fileName: decodeUploadFileName(row.originalName) || row.originalName,
     };
   }
 

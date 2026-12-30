@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
@@ -21,7 +21,7 @@ export class IntegrationsController {
 
   @Get('telegram/connections')
   @RequirePermission('settings', 'manage_settings')
-  @ApiOperation({ summary: 'Telegram connection stub list' })
+  @ApiOperation({ summary: 'Telegram connections for HR Admin and System Admin' })
   connections() {
     return this.integrations.connections();
   }
@@ -38,5 +38,19 @@ export class IntegrationsController {
   @ApiOperation({ summary: 'Enqueue a Telegram outbox message' })
   enqueue(@Body() dto: EnqueueTelegramDto, @CurrentUser() user: JwtPayload) {
     return this.integrations.enqueue(dto, user);
+  }
+
+  @Post('telegram/outbox/:id/retry')
+  @RequirePermission('settings', 'manage_settings')
+  @ApiOperation({ summary: 'Retry a Telegram outbox message' })
+  retry(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.integrations.retry(id, user);
+  }
+
+  @Delete('telegram/outbox/:id')
+  @RequirePermission('settings', 'manage_settings')
+  @ApiOperation({ summary: 'Delete a Telegram outbox message' })
+  remove(@Param('id') id: string) {
+    return this.integrations.remove(id);
   }
 }

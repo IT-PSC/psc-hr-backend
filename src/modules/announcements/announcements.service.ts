@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ForbiddenException,
   Injectable,
@@ -13,7 +14,10 @@ import {
 
 @Injectable()
 export class AnnouncementsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -72,18 +76,30 @@ export class AnnouncementsService {
     if (!can(user, 'announcements', 'create')) {
       throw new ForbiddenException('Missing permission: announcements:create');
     }
-    const row = await this.prisma.announcement.create({
-      data: {
-        title: dto.title,
-        titleKm: dto.titleKm ?? '',
-        body: dto.body,
-        bodyKm: dto.bodyKm ?? '',
-        target: dto.target ?? 'all',
-        published: dto.published ?? false,
-        pinned: dto.pinned ?? false,
-        createdBy: payload.sub,
-        author: [payload.firstName, payload.lastName].filter(Boolean).join(' ') || payload.email,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.announcement.create({
+        data: {
+          title: dto.title,
+          titleKm: dto.titleKm ?? '',
+          body: dto.body,
+          bodyKm: dto.bodyKm ?? '',
+          target: dto.target ?? 'all',
+          published: dto.published ?? false,
+          pinned: dto.pinned ?? false,
+          createdBy: payload.sub,
+          author: [payload.firstName, payload.lastName].filter(Boolean).join(' ') || payload.email,
+        },
+      });
+      if (row.published) {
+        await this.notifications.recordForAudience(tx, 'announcements', payload.sub, {
+          title: 'New announcement',
+          message: row.title,
+          messageKm: row.titleKm || row.title,
+          link: '/announcements',
+          dedupKey: `announcements:${row.id}:${row.target}`,
+        }, { departmentId: row.target === 'all' ? undefined : row.target });
+      }
+      return row;
     });
     return this.map(row);
   }
@@ -95,17 +111,29 @@ export class AnnouncementsService {
     }
     const existing = await this.prisma.announcement.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Announcement not found');
-    const row = await this.prisma.announcement.update({
-      where: { id },
-      data: {
-        title: dto.title,
-        titleKm: dto.titleKm,
-        body: dto.body,
-        bodyKm: dto.bodyKm,
-        target: dto.target,
-        published: dto.published,
-        pinned: dto.pinned,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.announcement.update({
+        where: { id },
+        data: {
+          title: dto.title,
+          titleKm: dto.titleKm,
+          body: dto.body,
+          bodyKm: dto.bodyKm,
+          target: dto.target,
+          published: dto.published,
+          pinned: dto.pinned,
+        },
+      });
+      if (row.published && (!existing.published || existing.target !== row.target)) {
+        await this.notifications.recordForAudience(tx, 'announcements', payload.sub, {
+          title: 'New announcement',
+          message: row.title,
+          messageKm: row.titleKm || row.title,
+          link: '/announcements',
+          dedupKey: `announcements:${row.id}:${row.target}`,
+        }, { departmentId: row.target === 'all' ? undefined : row.target });
+      }
+      return row;
     });
     return this.map(row);
   }

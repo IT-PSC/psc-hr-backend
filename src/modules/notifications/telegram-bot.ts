@@ -10,9 +10,13 @@ export function normalizeTelegramBotUsername(
   return USERNAME_RE.test(username) ? username : null;
 }
 
-export function telegramStartUrl(username: string | null): string | null {
+export function telegramStartUrl(
+  username: string | null,
+  payload = 'connect',
+): string | null {
   if (!username) return null;
-  return `https://t.me/${username}?start=connect`;
+  const start = payload.trim() || 'connect';
+  return `https://t.me/${username}?start=${encodeURIComponent(start)}`;
 }
 
 /** Public bot username only. Never return or log the bot token. */

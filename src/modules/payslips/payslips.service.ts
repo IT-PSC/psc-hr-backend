@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ForbiddenException,
   Injectable,
@@ -11,7 +12,10 @@ import { PayslipListQueryDto, UpsertPayslipDto } from './dto/payslip.dto';
 
 @Injectable()
 export class PayslipsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -164,9 +168,23 @@ export class PayslipsService {
     if (await this.prisma.payrollBatch.findUnique({ where: { month } })) {
       throw new ForbiddenException('Prepared payroll must be approved before publication');
     }
-    const result = await this.prisma.payslip.updateMany({
-      where: { month, payrollBatchId: null },
-      data: { published: true, status: 'published' },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const slips = await tx.payslip.findMany({
+        where: { month, payrollBatchId: null, published: false },
+        select: { id: true, employeeId: true },
+      });
+      const result = await tx.payslip.updateMany({
+        where: { month, payrollBatchId: null },
+        data: { published: true, status: 'published' },
+      });
+      await Promise.all(slips.map((slip) => this.notifications.recordForEmployees(tx, [slip.employeeId], payload.sub, {
+        title: 'Payslip available',
+        message: `Your payslip for ${month} is available.`,
+        link: `/payroll/payslips/${slip.id}`,
+        type: 'payroll',
+        dedupKey: `payslip-published:${slip.id}`,
+      })));
+      return result;
     });
     return { month, updated: result.count };
   }

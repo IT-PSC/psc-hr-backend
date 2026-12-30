@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsInt,
@@ -9,10 +10,20 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
+
+export class PatchAttendanceNetworkDto {
+  @ApiProperty({ type: [String], description: 'Approved office IPv4 or IPv6 addresses and CIDR ranges' })
+  @IsArray()
+  @ArrayMaxSize(32)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  officeIpAllowlist!: string[];
+}
 
 export class PatchPlatformSettingsDto {
   @ApiPropertyOptional()
@@ -110,6 +121,32 @@ export class PatchPlatformSettingsDto {
   @IsOptional()
   @IsString()
   telegramChatId?: string | null;
+
+  @ApiPropertyOptional({ example: '07:30', nullable: true })
+  @IsOptional()
+  @IsString()
+  punchCheckInAlertAt?: string | null;
+
+  @ApiPropertyOptional({ example: '17:30', nullable: true })
+  @IsOptional()
+  @IsString()
+  punchCheckOutAlertAt?: string | null;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(12 * 60)
+  punchCheckInOffsetMin?: number;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(12 * 60)
+  punchCheckOutOffsetMin?: number;
 }
 
 export class CreateOfficeLocationDto {

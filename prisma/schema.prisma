@@ -45,6 +45,7 @@ model User {
   twoFactorPendingSecret String?
   roles        UserRole[]
   notifications Notification[]
+  pushDevices NotificationPushDevice[]
   notificationPreference NotificationPreference?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
@@ -69,6 +70,7 @@ model Employee {
   phone        String?
   departmentId String?
   positionId   String?
+  jobLevel     Int?
   managerId    String?
   manager      Employee? @relation("ReportsTo", fields: [managerId], references: [id])
   reports      Employee[] @relation("ReportsTo")
@@ -95,6 +97,7 @@ model Employee {
   emergencyContact Json?
   lastWorkingDay DateTime?
   user         User?
+  kpiScorecards KpiScorecard[]
   attendanceDays AttendanceDay[]
   leaveRequests  LeaveRequest[]
   leaveBalances  LeaveBalance[]
@@ -198,6 +201,7 @@ model Position {
   code         String      @unique
   name         String
   nameKm       String?
+  jobLevel     Int?
   departmentId String?
   department   Department? @relation(fields: [departmentId], references: [id])
   companyId    String?
@@ -294,6 +298,11 @@ model PscPayrollRun {
   approvedById     String?
   paidAt           DateTime?
   paidById         String?
+  financePreparedById String?
+  financePreparedAt   DateTime?
+  financeVerifiedById String?
+  financeVerifiedAt   DateTime?
+  bankFileGeneratedAt DateTime?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   lines            PscPayrollLine[]
@@ -502,6 +511,16 @@ model ApprovalRequest {
 }
 
 /// In-app notification for a User (SPA NotificationItem)
+model NotificationPushDevice {
+  token      String   @id
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt  DateTime @updatedAt
+  lastTestAt DateTime?
+
+  @@index([userId, updatedAt])
+}
+
 model Notification {
   id                 String   @id @default(cuid())
   userId             String
@@ -518,6 +537,12 @@ model Notification {
   meta               Json?
   createdAt          DateTime @default(now())
 
+  dedupKey           String?
+  pushAt             DateTime?
+  pushAttempts       Int      @default(0)
+
+  @@unique([userId, dedupKey])
+  @@index([pushAt])
   @@index([userId, read])
   @@index([userId, createdAt])
 }
@@ -530,6 +555,9 @@ model NotificationPreference {
   settings         Json
   telegramChatId   String?
   telegramEnabled  Boolean  @default(false)
+  telegramLinked   Boolean  @default(false)
+  telegramLinkCode String?  @unique
+  telegramLinkExpiresAt DateTime?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
@@ -757,10 +785,13 @@ model Announcement {
 
 model PolicyDocument {
   id         String                 @id @default(cuid())
+  category   String                 @default("policy")
   title      String
   titleKm    String                 @default("")
   version    String                 @default("1.0")
   fileName   String?
+  fileId     String?
+  mimeType   String?
   target     String                 @default("all")
   published  Boolean                @default(false)
   uploadedBy String
@@ -769,6 +800,7 @@ model PolicyDocument {
   acks       PolicyAcknowledgement[]
 
   @@index([published])
+  @@index([category, uploadedAt])
 }
 
 model PolicyAcknowledgement {
@@ -1761,6 +1793,7 @@ model PlatformSettings {
   checkInAllowButton           Boolean  @default(true)
   checkInAllowQr               Boolean  @default(true)
   checkInAllowLocation         Boolean  @default(false)
+  attendanceIpAllowlist       String[] @default([])
   outsidePolicy                String   @default("allow_with_reason")
   locationRequired             String   @default("flag")
   idleTimeoutMinutesDefault    Int      @default(30)
@@ -1771,6 +1804,11 @@ model PlatformSettings {
   welcomeTemplate              Json?
   /// Company Telegram destination set by HR Admin / System Admin
   telegramChatId               String?
+  /// Optional HH:mm override. Empty uses work start/end plus the offset.
+  punchCheckInAlertAt          String?
+  punchCheckOutAlertAt         String?
+  punchCheckInOffsetMin        Int      @default(30)
+  punchCheckOutOffsetMin       Int      @default(30)
   updatedAt                    DateTime @updatedAt
 }
 
@@ -2132,4 +2170,27 @@ model ErSettings {
   notifyOnOverdue           Boolean  @default(true)
   notifyOnManagementReview  Boolean  @default(true)
   updatedAt                 DateTime @updatedAt
+}
+
+model KpiScorecard {
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  month      String
+  revision   Int
+  notes      Json
+  history    Json
+  result     Json?
+  score      Int?
+  publishedAt DateTime?
+
+  @@id([employeeId, month])
+  @@index([month])
+}
+
+model OrgChartDraft {
+  id        String   @id @default(cuid())
+  name      String
+  slots     Json
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt
 }

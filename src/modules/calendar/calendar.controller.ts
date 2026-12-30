@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -12,7 +13,12 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/roles.decorator';
 import type { JwtPayload } from '../../common/roles/types';
 import { CalendarService } from './calendar.service';
-import { CreateBlackoutDto, CreateHolidayDto } from './dto/calendar.dto';
+import {
+  CreateBlackoutDto,
+  CreateHolidayDto,
+  UpdateBlackoutDto,
+  UpdateHolidayDto,
+} from './dto/calendar.dto';
 
 @ApiTags('Team Calendar')
 @ApiBearerAuth()
@@ -39,7 +45,7 @@ export class CalendarController {
   }
 
   @Post('holidays')
-  @RequirePermission('leave', 'edit')
+  @RequirePermission('settings', 'manage_settings')
   @ApiOperation({ summary: 'Create public holiday' })
   createHoliday(
     @Body() dto: CreateHolidayDto,
@@ -48,8 +54,19 @@ export class CalendarController {
     return this.calendar.createHoliday(dto, user);
   }
 
+  @Patch('holidays/:id')
+  @RequirePermission('settings', 'manage_settings')
+  @ApiOperation({ summary: 'Update public holiday' })
+  updateHoliday(
+    @Param('id') id: string,
+    @Body() dto: UpdateHolidayDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.calendar.updateHoliday(id, dto, user);
+  }
+
   @Delete('holidays/:id')
-  @RequirePermission('leave', 'edit')
+  @RequirePermission('settings', 'manage_settings')
   @ApiOperation({ summary: 'Delete public holiday' })
   deleteHoliday(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.calendar.deleteHoliday(id, user);
@@ -63,7 +80,7 @@ export class CalendarController {
   }
 
   @Post('leave-blackouts')
-  @RequirePermission('leave', 'edit')
+  @RequirePermission('settings', 'manage_settings')
   @ApiOperation({ summary: 'Create leave blackout' })
   createBlackout(
     @Body() dto: CreateBlackoutDto,
@@ -72,8 +89,19 @@ export class CalendarController {
     return this.calendar.createBlackout(dto, user);
   }
 
+  @Patch('leave-blackouts/:id')
+  @RequirePermission('settings', 'manage_settings')
+  @ApiOperation({ summary: 'Update leave blackout' })
+  updateBlackout(
+    @Param('id') id: string,
+    @Body() dto: UpdateBlackoutDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.calendar.updateBlackout(id, dto, user);
+  }
+
   @Delete('leave-blackouts/:id')
-  @RequirePermission('leave', 'edit')
+  @RequirePermission('settings', 'manage_settings')
   @ApiOperation({ summary: 'Delete leave blackout' })
   deleteBlackout(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.calendar.deleteBlackout(id, user);

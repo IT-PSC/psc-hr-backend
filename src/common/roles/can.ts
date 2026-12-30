@@ -2,11 +2,7 @@
 
 import {
   ROLE_PERMISSIONS,
-  restrictEmployeePermissions,
-  restrictFinanceManagerPermissions,
-  restrictHrPermissions,
-  restrictManagerPermissions,
-  restrictSystemAdminPermissions,
+  sanitizeRolePermissions,
   scopeRank,
 } from './matrix'
 import type {
@@ -37,18 +33,8 @@ export function getActiveRolePermissions(): Record<Role, Permission[]> {
   const out = { ...ROLE_PERMISSIONS } as Record<Role, Permission[]>
   for (const role of Object.keys(ROLE_PERMISSIONS) as Role[]) {
     const saved = permissionsOverride[role]
-    if (Array.isArray(saved) && saved.length > 0) {
-      let next = role === 'system_admin' ? restrictSystemAdminPermissions(saved)
-        : role === 'manager' ? restrictManagerPermissions(saved)
-        : role === 'hr' ? restrictHrPermissions(saved)
-        : role === 'finance_manager' ? restrictFinanceManagerPermissions(saved)
-        : restrictEmployeePermissions(saved)
-      next = next.filter(({ module, action }) => module !== 'audit_log' || action === 'view')
-      const savedModules = new Set(next.map((perm) => perm.module))
-      for (const def of ROLE_PERMISSIONS[role]) {
-        if (!savedModules.has(def.module)) next.push({ ...def })
-      }
-      out[role] = next.length > 0 ? next : ROLE_PERMISSIONS[role]
+    if (Array.isArray(saved)) {
+      out[role] = sanitizeRolePermissions(role, saved)
     }
   }
   return out
@@ -122,11 +108,15 @@ export function getScope(
   module: Module,
   action: Action,
 ): Scope | null {
-  // Append-only for everyone, readable by System Admin only
+  // Append-only for everyone. System Admin can always read it.
+  // Other roles can read it when System Admin grants audit_log:view.
   if (module === 'audit_log') {
-    return action === 'view' && user.roles.includes('system_admin')
-      ? 'company'
-      : null
+    if (action !== 'view') return null
+    if (user.roles.includes('system_admin')) return 'company'
+    const grant = collectPermissions(user.roles).find(
+      (p) => p.module === 'audit_log' && p.action === 'view',
+    )
+    return grant?.scope ?? null
   }
   const perms = collectPermissions(user.roles).filter(
     (p) => p.module === module && p.action === action,

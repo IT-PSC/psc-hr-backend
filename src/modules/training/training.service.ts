@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ConflictException,
   ForbiddenException,
@@ -18,7 +19,10 @@ import {
 
 @Injectable()
 export class TrainingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -187,15 +191,23 @@ export class TrainingService {
     });
     if (!course) throw new NotFoundException('Course not found');
     try {
-      const row = await this.prisma.courseEnrollment.create({
-        data: {
-          courseId: dto.courseId,
-          employeeId: dto.employeeId,
-          mandatory: dto.mandatory ?? course.mandatory,
-          dueDate: dto.dueDate,
-          assignedBy: payload.employeeId ?? payload.sub,
-          status: 'enrolled',
-        },
+      const row = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.courseEnrollment.create({
+          data: {
+            courseId: dto.courseId,
+            employeeId: dto.employeeId,
+            mandatory: dto.mandatory ?? course.mandatory,
+            dueDate: dto.dueDate,
+            assignedBy: payload.employeeId ?? payload.sub,
+            status: 'enrolled',
+          },
+        });
+        await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+          title: 'Training assigned',
+          message: course.title,
+          link: '/training',
+        });
+        return row;
       });
       return this.mapEnrollment(row);
     } catch (err) {
@@ -234,16 +246,26 @@ export class TrainingService {
         : dto.progress != null && dto.progress > 0
           ? 'in_progress'
           : undefined);
-    const row = await this.prisma.courseEnrollment.update({
-      where: { id },
-      data: {
-        progress: dto.progress,
-        status,
-        completedAt:
-          status === 'completed' || (dto.progress != null && dto.progress >= 100)
-            ? new Date()
-            : undefined,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.courseEnrollment.update({
+        where: { id },
+        data: {
+          progress: dto.progress,
+          status,
+          completedAt:
+            status === 'completed' || (dto.progress != null && dto.progress >= 100)
+              ? new Date()
+              : undefined,
+        },
+      });
+      if (existing.status !== row.status) {
+        await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+          title: 'Training status updated',
+          message: 'Open Training to review your enrollment.',
+          link: '/training',
+        });
+      }
+      return row;
     });
     return this.mapEnrollment(row);
   }

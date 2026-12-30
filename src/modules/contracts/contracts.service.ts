@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ForbiddenException,
   Injectable,
@@ -17,7 +18,10 @@ import {
 
 @Injectable()
 export class ContractsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -230,9 +234,20 @@ export class ContractsService {
         data.archivedAt = new Date();
       }
     }
-    const row = await this.prisma.employmentContract.update({
-      where: { id },
-      data,
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.employmentContract.update({
+        where: { id },
+        data,
+      });
+      if (row.status === 'active' && existing.status !== 'active') {
+        await this.notifications.recordForEmployees(tx, [row.employeeId], payload.sub, {
+          title: 'Employment contract activated',
+          message: 'Open your profile to review the update.',
+          link: '/profile',
+          dedupKey: `contract-activated:${row.id}`,
+        });
+      }
+      return row;
     });
     return this.present(user, row);
   }

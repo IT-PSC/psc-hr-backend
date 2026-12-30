@@ -26,11 +26,6 @@ import {
   verifyTotp,
 } from './totp';
 
-const ROLES_REQUIRING_2FA: AppRole[] = [
-  'system_admin',
-  'hr',
-  'finance_manager',
-];
 const TRUSTED_DEVICE_DAYS = 30;
 
 export interface AuthUserDto {
@@ -97,33 +92,6 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const roles = user.roles.map((r) => r.role as AppRole);
-    const needs2fa =
-      user.twoFactorEnabled ||
-      roles.some((r) => ROLES_REQUIRING_2FA.includes(r));
-
-    if (needs2fa) {
-      const trusted = await this.isTrustedDevice(user.id, dto.deviceToken);
-      if (!trusted) {
-        const challengeToken = await this.jwt.signAsync(
-          { sub: user.id, purpose: '2fa' },
-          {
-            secret: this.config.getOrThrow<string>('JWT_SECRET'),
-            expiresIn: '10m' as StringValue,
-          },
-        );
-        const enrollmentRequired = !user.twoFactorSecret && !isDemoAuthAllowed();
-        return {
-          requires2FA: true,
-          challengeToken,
-          ...(isDemoAuthAllowed() && !user.twoFactorSecret
-            ? { demoCodeHint: DEMO_2FA_CODE }
-            : {}),
-          ...(enrollmentRequired ? { enrollmentRequired: true } : {}),
-        };
-      }
-    }
-
     return this.issueTokens(user.id, false);
   }
 
@@ -158,14 +126,15 @@ export class AuthService {
       where: { tokenHash, expiresAt: { gt: new Date() } },
     });
     if (!row) throw new UnauthorizedException('Invalid refresh token');
-    await this.prisma.refreshToken.delete({ where: { id: row.id } });
+    const consumed = await this.prisma.refreshToken.deleteMany({ where: { id: row.id } });
+    if (!consumed.count) throw new UnauthorizedException('Invalid refresh token');
     return this.issueTokens(row.userId, false);
   }
 
   async logout(refreshToken?: string, userId?: string) {
     if (refreshToken) {
       const tokenHash = this.hashToken(refreshToken);
-      await this.prisma.refreshToken.deleteMany({ where: { tokenHash } });
+      await this.prisma.refreshToken.deleteMany({ where: { tokenHash, userId } });
     } else if (userId) {
       await this.prisma.refreshToken.deleteMany({ where: { userId } });
     }

@@ -82,6 +82,27 @@ export class PayrollPscController {
     return this.payroll.approveMd(id, user.employeeId ?? user.sub);
   }
 
+  @Post('runs/:id/prepare')
+  @RequirePermission('payroll', 'edit')
+  @ApiOperation({ summary: 'Finance prepares an MD-approved payroll batch' })
+  prepare(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.payroll.preparePayment(id, user.employeeId ?? user.sub, user.roles ?? []);
+  }
+
+  @Post('runs/:id/verify')
+  @RequirePermission('payroll', 'edit')
+  @ApiOperation({ summary: 'Second officer verifies a prepared payroll batch' })
+  verify(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.payroll.verifyPayment(id, user.employeeId ?? user.sub, user.roles ?? []);
+  }
+
+  @Post('runs/:id/bank-file')
+  @RequirePermission('payroll', 'export')
+  @ApiOperation({ summary: 'Record that a bank batch file was generated' })
+  bankFile(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.payroll.recordBankFile(id, user.employeeId ?? user.sub, user.roles ?? []);
+  }
+
   @Post('runs/:id/mark-paid')
   @RequirePermission('payroll', 'edit')
   @ApiOperation({ summary: 'Mark md_approved run as paid' })

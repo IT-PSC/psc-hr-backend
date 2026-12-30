@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -15,7 +16,10 @@ import {
 
 @Injectable()
 export class RosterService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -131,9 +135,21 @@ export class RosterService {
     }
     const row = await this.prisma.rosterPeriod.findUnique({ where: { id } });
     if (!row) throw new NotFoundException('Roster period not found');
-    const updated = await this.prisma.rosterPeriod.update({
-      where: { id },
-      data: { status: 'published' },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.rosterPeriod.update({
+        where: { id },
+        data: { status: 'published' },
+      });
+      if (row.status !== 'published') {
+        const entries = await tx.rosterEntry.findMany({ where: { periodId: id }, select: { employeeId: true }, distinct: ['employeeId'] });
+        await this.notifications.recordForEmployees(tx, entries.map(({ employeeId }) => employeeId), payload.sub, {
+          title: 'Roster published',
+          message: updated.title,
+          link: '/roster',
+          dedupKey: `roster-published:${id}`,
+        });
+      }
+      return updated;
     });
     return { id: updated.id, status: updated.status };
   }

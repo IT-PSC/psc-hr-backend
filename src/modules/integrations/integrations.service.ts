@@ -1,27 +1,13 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { JwtPayload } from '../../common/roles/types';
 import { QueueService } from '../queue/queue.service';
+import { resolveTelegramChatId } from '../notifications/telegram-chat';
 import {
   EnqueueTelegramDto,
   TelegramOutboxQueryDto,
 } from './dto/telegram.dto';
-
-const DEMO_CONNECTION = {
-  id: 'tg-demo',
-  channel: 'telegram',
-  connected: true,
-  username: 'psc_hr_demo',
-  connectedAt: '2026-11-01T00:00:00.000Z',
-  eventPrefs: {
-    approvals: true,
-    leave: true,
-    payroll: true,
-    announcements: true,
-    reminders: false,
-  },
-};
 
 @Injectable()
 export class IntegrationsService {
@@ -50,8 +36,38 @@ export class IntegrationsService {
     };
   }
 
-  connections() {
-    return { items: [DEMO_CONNECTION], status: 'ok' as const };
+  async connections() {
+    const rows = await this.prisma.notificationPreference.findMany({
+      where: { telegramEnabled: true },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            employeeId: true,
+            employee: { select: { firstName: true, lastName: true } },
+            roles: { select: { role: true } },
+          },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 200,
+    });
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        userId: row.userId,
+        employeeId: row.user.employeeId,
+        name: row.user.employee
+          ? `${row.user.employee.firstName} ${row.user.employee.lastName}`
+          : row.user.email,
+        roles: row.user.roles.map((role) => role.role),
+        telegramEnabled: row.telegramEnabled,
+        telegramLinked: row.telegramLinked,
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+      status: 'ok' as const,
+    };
   }
 
   async listOutbox(query: TelegramOutboxQueryDto) {
@@ -69,6 +85,55 @@ export class IntegrationsService {
     };
   }
 
+  async retry(id: string, payload: JwtPayload) {
+    const row = await this.prisma.telegramOutbox.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Telegram message not found');
+    const body = (row.payload ?? {}) as { message?: string; messageKm?: string };
+    const message = typeof body.message === 'string' ? body.message : '';
+    if (!message.trim()) {
+      throw new BadRequestException('message is required');
+    }
+    const platform = await this.prisma.platformSettings.findUnique({
+      where: { id: 'default' },
+      select: { telegramChatId: true },
+    });
+    const recipient =
+      row.recipient?.trim() ||
+      resolveTelegramChatId(
+        platform?.telegramChatId,
+        process.env.TELEGRAM_DEFAULT_CHAT_ID,
+      ).chatId ||
+      undefined;
+    await this.prisma.telegramOutbox.update({
+      where: { id },
+      data: { status: 'queued', error: null, sentAt: null, recipient },
+    });
+    const run = await this.queues.enqueueTelegram(
+      message,
+      recipient,
+      typeof body.messageKm === 'string' ? body.messageKm : undefined,
+      payload.employeeId ?? payload.sub,
+      row.id,
+    );
+    const skipped = run.status === 'skipped';
+    const updated = await this.prisma.telegramOutbox.update({
+      where: { id },
+      data: {
+        jobRunId: run.id,
+        status: skipped ? 'skipped' : 'queued',
+        error: skipped ? 'redis-disabled' : null,
+      },
+    });
+    return this.mapOutbox(updated);
+  }
+
+  async remove(id: string) {
+    const row = await this.prisma.telegramOutbox.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Telegram message not found');
+    await this.prisma.telegramOutbox.delete({ where: { id } });
+    return { ok: true };
+  }
+
   async enqueue(dto: EnqueueTelegramDto, payload: JwtPayload) {
     const message =
       dto.message ??
@@ -76,6 +141,17 @@ export class IntegrationsService {
     if (!message.trim()) {
       throw new BadRequestException('message is required');
     }
+    const platform = await this.prisma.platformSettings.findUnique({
+      where: { id: 'default' },
+      select: { telegramChatId: true },
+    });
+    const recipient =
+      dto.recipient?.trim() ||
+      resolveTelegramChatId(
+        platform?.telegramChatId,
+        process.env.TELEGRAM_DEFAULT_CHAT_ID,
+      ).chatId ||
+      undefined;
     const body: Prisma.InputJsonValue = {
       ...(dto.payload ?? {}),
       message,
@@ -86,14 +162,14 @@ export class IntegrationsService {
       data: {
         channel: 'telegram',
         eventType: dto.eventType,
-        recipient: dto.recipient,
+        recipient,
         payload: body,
         status: 'queued',
       },
     });
     const run = await this.queues.enqueueTelegram(
       message,
-      dto.recipient,
+      recipient,
       dto.messageKm,
       payload.employeeId ?? payload.sub,
       row.id,

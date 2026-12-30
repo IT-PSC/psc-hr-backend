@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { setPermissionsOverride } from './can';
 import { migrateRolePermissions, ROLE_PERMISSIONS } from './matrix';
 import type { Permission, Role } from './types';
+import type { Action, Scope } from '@prisma/client';
 
 const ROLES: Role[] = [
   'system_admin',
@@ -38,8 +39,25 @@ export class PermissionSyncService implements OnModuleInit {
           scope: row.scope as Permission['scope'],
         });
       }
-      for (const role of ROLES) {
-        if (!raw[role]?.length) raw[role] = ROLE_PERMISSIONS[role];
+      const saKeys = new Set(
+        (raw.system_admin ?? []).map((perm) => `${perm.module}:${perm.action}`),
+      );
+      const missingSa = ROLE_PERMISSIONS.system_admin.some(
+        (perm) => !saKeys.has(`${perm.module}:${perm.action}`),
+      );
+      if (missingSa) {
+        await this.prisma.$transaction([
+          this.prisma.permissionGrant.deleteMany({ where: { role: 'system_admin' } }),
+          this.prisma.permissionGrant.createMany({
+            data: ROLE_PERMISSIONS.system_admin.map((perm) => ({
+              role: 'system_admin' as const,
+              module: perm.module,
+              action: perm.action as Action,
+              scope: perm.scope as Scope,
+            })),
+          }),
+        ]);
+        raw.system_admin = ROLE_PERMISSIONS.system_admin.map((perm) => ({ ...perm }));
       }
       setPermissionsOverride(migrateRolePermissions(raw));
     } catch {

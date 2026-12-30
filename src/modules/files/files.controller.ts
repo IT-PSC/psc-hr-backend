@@ -48,6 +48,7 @@ export class FilesController {
     FileInterceptor('file', {
       storage: memoryStorage(),
       limits: { fileSize: 5 * 1024 * 1024 },
+      defParamCharset: 'utf8',
     }),
   )
   @ApiConsumes('multipart/form-data')
@@ -75,6 +76,7 @@ export class FilesController {
     FileInterceptor('file', {
       storage: memoryStorage(),
       limits: { fileSize: 15 * 1024 * 1024 },
+      defParamCharset: 'utf8',
     }),
   )
   @ApiConsumes('multipart/form-data')

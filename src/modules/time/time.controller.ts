@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsIn } from 'class-validator';
@@ -19,6 +20,7 @@ import {
   UpdateAttendanceCorrectionDto,
   CreateShiftSwapDto,
 } from './dto/attendance-ops.dto';
+import { AttendanceNetworkGuard } from './attendance-network.guard';
 import { TimeService } from './time.service';
 
 class ReconcileAttendanceDto {
@@ -66,6 +68,7 @@ export class TimeController {
   }
 
   @Post('attendance/check-in')
+  @UseGuards(AttendanceNetworkGuard)
   @RequirePermission('attendance', 'create')
   @ApiOperation({ summary: 'Check in (persisted)' })
   checkIn(@CurrentUser() user: JwtPayload, @Body() body: PunchMetaDto) {
@@ -77,14 +80,11 @@ export class TimeController {
   }
 
   @Post('attendance/check-out')
+  @UseGuards(AttendanceNetworkGuard)
   @RequirePermission('attendance', 'create')
   @ApiOperation({ summary: 'Check out (persisted)' })
-  checkOut(@CurrentUser() user: JwtPayload, @Body() body: PunchMetaDto) {
-    return this.time.checkOut(
-      user,
-      body.meta,
-      body.position,
-    );
+  checkOut(@CurrentUser() user: JwtPayload) {
+    return this.time.checkOut(user);
   }
 
   @Get('reconcile')

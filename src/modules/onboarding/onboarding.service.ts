@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   ForbiddenException,
   Injectable,
@@ -26,7 +27,10 @@ const DEFAULT_TASKS = [
 
 @Injectable()
 export class OnboardingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private toCurrentUser(payload: JwtPayload): CurrentUser {
     return {
@@ -254,6 +258,11 @@ export class OnboardingService {
           },
         });
       }
+      await this.notifications.recordForEmployees(tx, [cse.managerId], payload.sub, {
+        title: 'Team onboarding started',
+        message: 'Open onboarding to review the new case.',
+        link: '/onboarding',
+      });
       return cse;
     });
     return this.getCase(created.id, payload);
@@ -305,18 +314,26 @@ export class OnboardingService {
       where: { id: caseId },
     });
     if (!cse) throw new NotFoundException('Onboarding case not found');
-    const row = await this.prisma.onboardingTask.create({
-      data: {
-        caseId,
-        title: dto.title.trim(),
-        category: dto.category ?? 'hr',
-        assigneeId: dto.assigneeId,
-        dueDate: dto.dueDate,
-        priority: dto.priority ?? 'medium',
-        required: dto.required ?? true,
-        weight: dto.weight ?? 1,
-        status: 'pending',
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.onboardingTask.create({
+        data: {
+          caseId,
+          title: dto.title.trim(),
+          category: dto.category ?? 'hr',
+          assigneeId: dto.assigneeId,
+          dueDate: dto.dueDate,
+          priority: dto.priority ?? 'medium',
+          required: dto.required ?? true,
+          weight: dto.weight ?? 1,
+          status: 'pending',
+        },
+      });
+      await this.notifications.recordForEmployees(tx, [row.assigneeId], payload.sub, {
+        title: 'Onboarding task assigned',
+        message: 'Open onboarding to review the task.',
+        link: '/onboarding',
+      });
+      return row;
     });
     await this.recalcProgress(caseId);
     return this.mapTask(row);
@@ -348,19 +365,29 @@ export class OnboardingService {
         : dto.status
           ? null
           : undefined;
-    const row = await this.prisma.onboardingTask.update({
-      where: { id },
-      data: {
-        title: dto.title,
-        category: dto.category,
-        status: dto.status,
-        assigneeId: dto.assigneeId,
-        dueDate: dto.dueDate,
-        priority: dto.priority,
-        required: dto.required,
-        weight: dto.weight,
-        completedAt: completed,
-      },
+    const row = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.onboardingTask.update({
+        where: { id },
+        data: {
+          title: dto.title,
+          category: dto.category,
+          status: dto.status,
+          assigneeId: dto.assigneeId,
+          dueDate: dto.dueDate,
+          priority: dto.priority,
+          required: dto.required,
+          weight: dto.weight,
+          completedAt: completed,
+        },
+      });
+      if (row.assigneeId !== task.assigneeId) {
+        await this.notifications.recordForEmployees(tx, [row.assigneeId], payload.sub, {
+          title: 'Onboarding task assigned',
+          message: 'Open onboarding to review the task.',
+          link: '/onboarding',
+        });
+      }
+      return row;
     });
     await this.recalcProgress(task.caseId);
     return this.mapTask(row);

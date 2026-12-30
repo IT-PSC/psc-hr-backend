@@ -19,11 +19,14 @@ import {
 import { correctionPunches } from './correction-punches';
 import { punchMetadata, type PunchPosition } from './punch-location';
 import { ApprovalsService } from '../approvals/approvals.service';
+import { assertSalaryPeriodOpen } from '../../common/payroll-lock';
 import {
   CreateAttendanceCorrectionDto,
   UpdateAttendanceCorrectionDto,
   CreateShiftSwapDto,
 } from './dto/attendance-ops.dto';
+
+type PunchTimingRow = { employeeId: string; date: string; status: string; checkIn: Date | null; checkOut: Date | null };
 
 @Injectable()
 export class TimeService {
@@ -113,7 +116,7 @@ export class TimeService {
         timezone: PHNOM_PENH_TZ,
       };
     }
-    return this.mapRow(row);
+    return { ...this.mapRow(row), ...await this.punchTiming(row) };
   }
 
   private async readPunchPolicy() {
@@ -159,6 +162,58 @@ export class TimeService {
     return shift?.isOff ? [] : (shift?.timeRange ?? '').split(/[–—-]/).map((time) => this.normalizeHm(time, ''));
   }
 
+  private async punchTiming(row: PunchTimingRow) {
+    const shift = await this.workSchedule(row.employeeId, row.date);
+    const settings = await this.prisma.platformSettings.findUnique({
+      where: { id: 'default' }, select: { workStart: true, workEnd: true },
+    });
+    return this.calculatePunchTiming(row, shift, settings);
+  }
+
+  private calculatePunchTiming(row: PunchTimingRow, [start, end]: string[], settings: { workStart: string | null; workEnd: string | null } | null) {
+    const late = row.status === 'late' && row.checkIn;
+    const workStart = start || this.normalizeHm(settings?.workStart, '08:00');
+    const workEnd = end || this.normalizeHm(settings?.workEnd, '17:00');
+    const scheduledStart = new Date(`${row.date}T${workStart}:00+07:00`).getTime();
+    const scheduledEnd = new Date(`${row.date}T${workEnd}:00+07:00`).getTime();
+    const endTime = scheduledEnd + (workEnd < workStart ? 86_400_000 : 0);
+    const minutes = (ms: number) => Math.max(0, Math.floor(ms / 60_000));
+    return {
+      lateCheckInMinutes: late ? minutes(late.getTime() - scheduledStart) : null,
+      earlyCheckOutMinutes: row.checkOut ? minutes(endTime - row.checkOut.getTime()) : null,
+    };
+  }
+
+  private async timingById(rows: (PunchTimingRow & { id: string })[]) {
+    if (!rows.length) return new Map<string, ReturnType<TimeService['calculatePunchTiming']>>();
+    const [settings, entries, shifts] = await Promise.all([
+      this.prisma.platformSettings.findUnique({
+        where: { id: 'default' }, select: { workStart: true, workEnd: true },
+      }),
+      this.prisma.rosterEntry.findMany({
+        where: {
+          employeeId: { in: [...new Set(rows.map((row) => row.employeeId))] },
+          date: { in: [...new Set(rows.map((row) => row.date))] },
+          period: { status: 'published' },
+        },
+        orderBy: { periodId: 'desc' },
+        select: { employeeId: true, date: true, shiftCode: true },
+      }),
+      this.prisma.shiftCode.findMany(),
+    ]);
+    const codes = new Map<string, string>();
+    for (const entry of entries) {
+      const key = `${entry.employeeId}:${entry.date}`;
+      if (!codes.has(key)) codes.set(key, entry.shiftCode);
+    }
+    const schedules = new Map(shifts.map((shift) => [
+      shift.id, shift.isOff ? [] : (shift.timeRange ?? '').split(/[–—-]/).map((time) => this.normalizeHm(time, '')),
+    ]));
+    return new Map(rows.map((row) => [
+      row.id, this.calculatePunchTiming(row, schedules.get(codes.get(`${row.employeeId}:${row.date}`) ?? '') ?? [], settings),
+    ]));
+  }
+
   private async overnightPunch(employeeId: string, now: Date, includeCompleted = false) {
     const date = todayYmdPhnomPenh(now);
     const previousDate = todayYmdPhnomPenh(new Date(now.getTime() - 86_400_000));
@@ -194,7 +249,7 @@ export class TimeService {
     const date = todayYmdPhnomPenh(now);
     const where = { employeeId_date: { employeeId, date } };
     const existing = await this.prisma.attendanceDay.findUnique({ where });
-    if (existing?.checkIn) return this.mapRow(existing);
+    if (existing?.checkIn) return { ...this.mapRow(existing), ...await this.punchTiming(existing) };
     if (await this.overnightPunch(employeeId, now)) {
       throw new BadRequestException('Check out of the previous shift before checking in');
     }
@@ -214,10 +269,10 @@ export class TimeService {
       });
       return tx.attendanceDay.findUniqueOrThrow({ where });
     });
-    return this.mapRow(row);
+    return { ...this.mapRow(row), ...await this.punchTiming(row) };
   }
 
-  async checkOut(payload: JwtPayload, meta?: Record<string, unknown>, position?: PunchPosition) {
+  async checkOut(payload: JwtPayload) {
     const employeeId = this.assertCanPunch(payload);
     const now = new Date();
     const date = todayYmdPhnomPenh(now);
@@ -228,24 +283,22 @@ export class TimeService {
     if (!existing?.checkIn) {
       throw new BadRequestException('Must check in before check out');
     }
-    if (existing.checkOut) return this.mapRow(existing);
+    if (existing.checkOut) return { ...this.mapRow(existing), ...await this.punchTiming(existing) };
     if (now < existing.checkIn) {
       throw new BadRequestException('Check-out must be after check-in');
     }
 
-    const { settings, offices } = await this.readPunchPolicy();
-    const checkOutMeta = punchMetadata(settings, offices, meta, position, false);
     const hoursWorked = this.calcHours(existing.checkIn, now);
     const overtimeHours = Math.max(0, Math.round((hoursWorked - 8) * 100) / 100);
     await this.prisma.attendanceDay.updateMany({
       where: { id: existing.id, checkIn: existing.checkIn, checkOut: null },
-      data: { checkOut: now, checkOutMeta, hoursWorked, overtimeHours },
+      data: { checkOut: now, hoursWorked, overtimeHours },
     });
     const saved = await this.prisma.attendanceDay.findUniqueOrThrow({ where: { id: existing.id } });
     if (!saved.checkOut) {
       throw new BadRequestException('Attendance changed before check-out. Refresh and try again');
     }
-    return this.mapRow(saved);
+    return { ...this.mapRow(saved), ...await this.punchTiming(saved) };
   }
 
   private scopedAttendanceWhere(user: CurrentUser, employeeId?: string) {
@@ -275,13 +328,11 @@ export class TimeService {
       return [];
     }
     const where: Prisma.AttendanceDayWhereInput = this.scopedAttendanceWhere(user, query.employeeId);
-    if (query.from || query.to) {
-      where.date = {};
-      if (query.from) where.date.gte = query.from;
-      if (query.to) where.date.lte = query.to;
-    }
+    const today = todayYmdPhnomPenh();
+    const to = query.to && query.to < today ? query.to : today;
+    where.date = { gte: query.from, lte: to };
     const days = query.from && query.to
-      ? (Date.parse(query.to) - Date.parse(query.from)) / 86_400_000
+      ? (Date.parse(to) - Date.parse(query.from)) / 86_400_000
       : NaN;
     const fullTeamRange = getScope(user, 'attendance', 'view') === 'team' && days >= 0 && days < 31;
     const rows = await this.prisma.attendanceDay.findMany({
@@ -297,7 +348,10 @@ export class TimeService {
       departmentId: r.employee.departmentId ?? undefined,
       managerId: r.employee.managerId,
     }));
-    return filterByScope(user, 'attendance', 'view', mapped);
+    const scoped = filterByScope(user, 'attendance', 'view', mapped);
+    const scopedIds = new Set(scoped.map(({ id }) => id));
+    const timing = await this.timingById(rows.filter(({ id }) => scopedIds.has(id)));
+    return scoped.map((row) => ({ ...row, ...timing.get(row.id) }));
   }
 
   async getOne(id: string, payload: JwtPayload) {
@@ -318,7 +372,7 @@ export class TimeService {
     ) {
       throw new NotFoundException('Attendance record not found');
     }
-    return this.mapRow(row);
+    return { ...this.mapRow(row), ...await this.punchTiming(row) };
   }
 
   private dateOnly(iso: string): Date {
@@ -339,27 +393,16 @@ export class TimeService {
     return `${String(localHour).padStart(2, '0')}:${match[2]}`;
   }
 
-  private punchHm(value: Date | null): string | null {
-    if (!value) return null;
-    return formatTimePhnomPenh(value).slice(0, 5);
-  }
-
   async reconcile(
     payload: JwtPayload,
     query: { from?: string; to?: string; employeeId?: string },
   ) {
     const user = this.toCurrentUser(payload);
     if (!can(user, 'attendance', 'view')) return { items: [] };
-    const settings = await this.prisma.platformSettings.findUnique({
-      where: { id: 'default' },
-    });
-    const workEnd = this.normalizeHm(settings?.workEnd, '17:00');
     const where: Prisma.AttendanceDayWhereInput = this.scopedAttendanceWhere(user, query.employeeId);
-    if (query.from || query.to) {
-      where.date = {};
-      if (query.from) where.date.gte = query.from;
-      if (query.to) where.date.lte = query.to;
-    }
+    const today = todayYmdPhnomPenh();
+    const to = query.to && query.to < today ? query.to : today;
+    where.date = { gte: query.from, lte: to };
     const rows = await this.prisma.attendanceDay.findMany({
       where,
       orderBy: [{ date: 'desc' }, { employeeId: 'asc' }],
@@ -377,17 +420,21 @@ export class TimeService {
       },
     });
     const mapped = rows.map((row) => {
-      const checkOutHm = this.punchHm(row.checkOut);
       return {
         ...this.mapRow(row),
         employeeName: `${row.employee.firstName} ${row.employee.lastName}`.trim(),
         departmentId: row.employee.departmentId ?? undefined,
         managerId: row.employee.managerId,
         late: row.status === 'late',
-        leftEarly: checkOutHm != null && checkOutHm < workEnd,
       };
     });
-    return { items: filterByScope(user, 'attendance', 'view', mapped) };
+    const scoped = filterByScope(user, 'attendance', 'view', mapped);
+    const ids = new Set(scoped.map(({ id }) => id));
+    const timing = await this.timingById(rows.filter(({ id }) => ids.has(id)));
+    return { items: scoped.map((row) => {
+      const metrics = timing.get(row.id);
+      return { ...row, ...metrics, leftEarly: Boolean(metrics?.earlyCheckOutMinutes) };
+    }) };
   }
 
   async updateReconciliation(id: string, status: 'late' | 'present', payload: JwtPayload) {
@@ -407,12 +454,14 @@ export class TimeService {
     if (!row.checkIn || !['present', 'late'].includes(row.status)) {
       throw new BadRequestException('Only clocked-in attendance can be reconciled');
     }
+    await assertSalaryPeriodOpen(this.prisma, row.date);
     const changed = await this.prisma.attendanceDay.updateMany({
       where: { id, checkIn: row.checkIn, status: row.status },
       data: { status },
     });
     if (!changed.count) throw new ConflictException('Attendance changed. Refresh and try again');
-    return this.mapRow(await this.prisma.attendanceDay.findUniqueOrThrow({ where: { id } }));
+    const updated = await this.prisma.attendanceDay.findUniqueOrThrow({ where: { id } });
+    return { ...this.mapRow(updated), ...await this.punchTiming(updated) };
   }
 
   private mapCorrection(row: {
@@ -528,6 +577,7 @@ export class TimeService {
       throw new ForbiddenException('Missing permission: attendance:create');
     }
     const data = this.correctionData(dto);
+    await assertSalaryPeriodOpen(this.prisma, data.date);
     return this.prisma.$transaction(async (tx) => {
       await this.assertUniqueCorrection(tx, employeeId, data.date);
       const row = await tx.attendanceCorrection.create({
@@ -608,6 +658,7 @@ export class TimeService {
       throw new BadRequestException('Only pending corrections can be edited');
     }
     const data = this.correctionData(dto);
+    await assertSalaryPeriodOpen(this.prisma, data.date);
     return this.prisma.$transaction(async (tx) => {
       await this.assertUniqueCorrection(tx, row.employeeId, data.date, id);
       const changed = await tx.attendanceCorrection.updateMany({
@@ -644,6 +695,7 @@ export class TimeService {
     const correction = await tx.attendanceCorrection.findUniqueOrThrow({ where: { id } });
     const { employeeId } = correction;
     const date = this.ymd(correction.date);
+    await assertSalaryPeriodOpen(this.prisma, date);
     const { checkIn, checkOut } = correctionPunches(date, correction.correctCheckIn, correction.correctCheckOut);
     const hoursWorked = this.calcHours(checkIn, checkOut);
     const overtimeHours = Math.max(0, Math.round((hoursWorked - 8) * 100) / 100);

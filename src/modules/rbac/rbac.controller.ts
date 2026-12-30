@@ -55,9 +55,9 @@ export class RbacController {
   }
 
   @Get('matrix')
-  @RequirePermission('roles', 'view')
   @ApiOperation({
-    summary: 'Permission matrix (DB grants per role when present, else ROLE_PERMISSIONS)',
+    summary:
+      'Active permission matrix for the signed-in user. Database grants are used when present.',
   })
   matrix() {
     return this.rbac.matrix();

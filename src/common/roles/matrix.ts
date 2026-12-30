@@ -144,119 +144,21 @@ const managerPerms: Permission[] = [
   p('settings', 'view', 'own'),
 ]
 
+/** Employee self-service plus employee payroll payment only. */
 const financeManagerPerms: Permission[] = [
-  p('dashboard', 'view', 'company'),
-  p('employees', 'view', 'company'),
-  p('organization', 'view', 'company'),
-  p('profile', 'view', 'own'),
-  p('profile', 'edit', 'own'),
-  p('notifications', 'view', 'own'),
-  p('notifications', 'edit', 'own'),
-  p('onboarding', 'view', 'own'),
-  p('offboarding', 'view', 'own'),
-  p('probation', 'view', 'own'),
-  p('contracts', 'view', 'company'),
-  p('documents', 'view', 'own'),
-  p('resignation', 'view', 'own'),
-  p('resignation', 'create', 'own'),
-  p('attendance', 'view', 'company'),
-  p('attendance', 'create', 'own'),
-  p('timesheet', 'view', 'own'),
-  p('overtime', 'view', 'company'),
-  p('overtime', 'create', 'own'),
-  p('leave', 'view', 'company'),
-  p('leave', 'create', 'own'),
-  p('roster', 'view', 'company'),
-  p('team_calendar', 'view', 'company'),
+  ...employeePerms,
   p('payroll', 'view', 'company'),
   p('payroll', 'edit', 'company'),
   p('payroll', 'export', 'company'),
-  p('payslip', 'view', 'company'),
-  p('benefits', 'view', 'company'),
-  p('assets', 'view', 'company'),
-  p('accounts_payable', 'view', 'company'),
-  p('accounts_payable', 'export', 'company'),
-  p('ap_inbox', 'view', 'company'),
-  p('ap_inbox', 'edit', 'company'),
-  p('ap_requests', 'view', 'company'),
-  p('ap_requests', 'create', 'company'),
-  p('ap_requests', 'edit', 'company'),
-  p('ap_requests', 'approve', 'company'),
-  p('ap_requests', 'export', 'company'),
-  p('ap_payments', 'view', 'company'),
-  p('ap_payments', 'create', 'company'),
-  p('ap_payments', 'edit', 'company'),
-  p('ap_payments', 'export', 'company'),
-  p('ap_ingredients', 'view', 'company'),
-  p('ap_ingredients', 'create', 'company'),
-  p('ap_ingredients', 'edit', 'company'),
-  p('ap_ingredients', 'export', 'company'),
-  p('ap_petty_cash', 'view', 'company'),
-  p('ap_petty_cash', 'create', 'company'),
-  p('ap_petty_cash', 'edit', 'company'),
-  p('ap_petty_cash', 'approve', 'company'),
-  p('ap_petty_cash', 'export', 'company'),
-  p('ap_setup', 'view', 'company'),
-  p('ap_setup', 'manage_settings', 'company'),
   p('finance', 'view', 'company'),
-  p('finance', 'export', 'company'),
-  p('finance_ledger', 'view', 'company'),
-  p('finance_ledger', 'create', 'company'),
-  p('finance_ledger', 'edit', 'company'),
-  p('finance_ledger', 'export', 'company'),
-  p('finance_ar', 'view', 'company'),
-  p('finance_ar', 'create', 'company'),
-  p('finance_ar', 'edit', 'company'),
-  p('finance_ar', 'export', 'company'),
-  p('finance_cashier', 'view', 'company'),
-  p('finance_cashier', 'create', 'company'),
-  p('finance_cashier', 'edit', 'company'),
-  p('finance_cashier', 'export', 'company'),
-  p('finance_collections', 'view', 'company'),
-  p('finance_collections', 'create', 'company'),
-  p('finance_collections', 'edit', 'company'),
-  p('finance_collections', 'export', 'company'),
-  p('finance_wallets', 'view', 'company'),
-  p('finance_wallets', 'create', 'company'),
-  p('finance_wallets', 'edit', 'company'),
-  p('finance_wallets', 'export', 'company'),
-  p('finance_payments', 'view', 'company'),
-  p('finance_payments', 'create', 'company'),
-  p('finance_payments', 'edit', 'company'),
-  p('finance_payments', 'export', 'company'),
-  p('finance_inventory', 'view', 'company'),
-  p('finance_inventory', 'create', 'company'),
-  p('finance_inventory', 'edit', 'company'),
-  p('finance_inventory', 'approve', 'company'),
-  p('finance_inventory', 'export', 'company'),
   p('finance_payroll', 'view', 'company'),
   p('finance_payroll', 'edit', 'company'),
   p('finance_payroll', 'export', 'company'),
   p('finance_tax', 'view', 'company'),
-  p('finance_tax', 'create', 'company'),
   p('finance_tax', 'edit', 'company'),
   p('finance_tax', 'export', 'company'),
   p('finance_reports', 'view', 'company'),
   p('finance_reports', 'export', 'company'),
-  p('finance_setup', 'view', 'company'),
-  p('finance_setup', 'manage_settings', 'company'),
-  p('performance', 'view', 'own'),
-  p('performance', 'edit', 'own'),
-  p('training', 'view', 'own'),
-  p('recognition', 'view', 'own'),
-  p('recognition', 'create', 'own'),
-  p('surveys', 'view', 'own'),
-  p('suggestions', 'view', 'own'),
-  p('suggestions', 'create', 'own'),
-  p('helpdesk', 'view', 'own'),
-  p('helpdesk', 'create', 'own'),
-  p('announcements', 'view', 'own'),
-  p('policies', 'view', 'own'),
-  p('letters', 'view', 'own'),
-  p('letters', 'create', 'own'),
-  p('approvals', 'view', 'company'),
-  p('approvals', 'approve', 'company'),
-  p('settings', 'view', 'own'),
 ]
 
 const hrPerms: Permission[] = [
@@ -362,225 +264,17 @@ const hrPerms: Permission[] = [
   p('compliance', 'export', 'company'),
   p('data_quality', 'view', 'company'),
   p('data_quality', 'export', 'company'),
-  p('settings', 'view', 'own'),
-  p('settings', 'manage_settings', 'company'),
-]
-
-const systemAdminPerms: Permission[] = [
-  p('dashboard', 'view', 'company'),
-  p('employees', 'view', 'company'),
-  p('employees', 'export', 'company'),
-  p('organization', 'view', 'company'),
-  p('organization', 'create', 'company'),
-  p('organization', 'edit', 'company'),
-  p('profile', 'view', 'own'),
-  p('profile', 'edit', 'own'),
-  p('notifications', 'view', 'own'),
-  p('notifications', 'edit', 'own'),
-  p('recruitment', 'view', 'company'),
-  p('recruitment', 'approve', 'company'),
-  p('onboarding', 'view', 'company'),
-  p('offboarding', 'view', 'company'),
-  p('offboarding', 'approve', 'company'),
-  p('probation', 'view', 'company'),
-  p('probation', 'approve', 'company'),
-  p('contracts', 'view', 'company'),
-  p('contracts', 'approve', 'company'),
-  p('documents', 'view', 'company'),
-  p('resignation', 'view', 'company'),
-  p('resignation', 'create', 'own'),
-  p('resignation', 'approve', 'company'),
-  p('employee_relations', 'view', 'company'),
-  p('employee_relations', 'approve', 'company'),
-  p('attendance', 'view', 'company'),
-  p('attendance', 'create', 'own'),
-  p('timesheet', 'view', 'company'),
-  p('overtime', 'view', 'company'),
-  p('overtime', 'create', 'own'),
-  p('leave', 'view', 'company'),
-  p('leave', 'create', 'own'),
-  p('roster', 'view', 'company'),
-  p('team_calendar', 'view', 'company'),
-  p('payroll', 'view', 'company'),
-  p('payroll', 'approve', 'company'),
-  p('payroll', 'manage_settings', 'company'),
-  p('payslip', 'view', 'company'),
-  p('benefits', 'view', 'company'),
-  p('assets', 'view', 'company'),
-  p('accounts_payable', 'view', 'company'),
-  p('accounts_payable', 'export', 'company'),
-  p('ap_inbox', 'view', 'company'),
-  p('ap_requests', 'view', 'company'),
-  p('ap_requests', 'approve', 'company'),
-  p('ap_requests', 'export', 'company'),
-  p('ap_payments', 'view', 'company'),
-  p('ap_payments', 'export', 'company'),
-  p('ap_ingredients', 'view', 'company'),
-  p('ap_petty_cash', 'view', 'company'),
-  p('ap_petty_cash', 'approve', 'company'),
-  p('ap_petty_cash', 'export', 'company'),
-  p('ap_setup', 'view', 'company'),
-  p('ap_setup', 'manage_settings', 'company'),
-  p('finance', 'view', 'company'),
-  p('finance', 'export', 'company'),
-  p('finance_ledger', 'view', 'company'),
-  p('finance_ledger', 'approve', 'company'),
-  p('finance_ledger', 'export', 'company'),
-  p('finance_ar', 'view', 'company'),
-  p('finance_ar', 'approve', 'company'),
-  p('finance_ar', 'export', 'company'),
-  p('finance_cashier', 'view', 'company'),
-  p('finance_collections', 'view', 'company'),
-  p('finance_wallets', 'view', 'company'),
-  p('finance_wallets', 'approve', 'company'),
-  p('finance_payments', 'view', 'company'),
-  p('finance_payments', 'approve', 'company'),
-  p('finance_payments', 'export', 'company'),
-  p('finance_inventory', 'view', 'company'),
-  p('finance_inventory', 'export', 'company'),
-  p('finance_payroll', 'view', 'company'),
-  p('finance_payroll', 'export', 'company'),
-  p('finance_tax', 'view', 'company'),
-  p('finance_tax', 'approve', 'company'),
-  p('finance_tax', 'export', 'company'),
-  p('finance_reports', 'view', 'company'),
-  p('finance_reports', 'export', 'company'),
-  p('finance_setup', 'view', 'company'),
-  p('finance_setup', 'manage_settings', 'company'),
-  p('performance', 'view', 'company'),
-  p('performance', 'edit', 'own'),
-  p('performance', 'approve', 'company'),
-  p('training', 'view', 'company'),
-  p('recognition', 'view', 'company'),
-  p('recognition', 'create', 'own'),
-  p('surveys', 'view', 'company'),
-  p('suggestions', 'view', 'company'),
-  p('suggestions', 'create', 'own'),
-  p('helpdesk', 'view', 'company'),
-  p('helpdesk', 'create', 'own'),
-  p('helpdesk', 'edit', 'company'),
-  p('announcements', 'view', 'company'),
-  p('announcements', 'create', 'company'),
-  p('announcements', 'edit', 'company'),
-  p('policies', 'view', 'company'),
-  p('policies', 'approve', 'company'),
-  p('letters', 'view', 'company'),
-  p('letters', 'create', 'own'),
-  p('letters', 'approve', 'company'),
-  p('approvals', 'view', 'company'),
-  p('approvals', 'approve', 'company'),
-  p('reports', 'view', 'company'),
-  p('reports', 'export', 'company'),
-  p('compliance', 'view', 'company'),
-  p('compliance', 'approve', 'company'),
-  p('compliance', 'export', 'company'),
-  p('data_quality', 'view', 'company'),
-  p('users', 'view', 'company'),
-  p('users', 'create', 'company'),
-  p('users', 'edit', 'company'),
-  p('users', 'manage_settings', 'company'),
-  p('roles', 'view', 'company'),
-  p('roles', 'edit', 'company'),
-  p('roles', 'manage_settings', 'company'),
   p('settings', 'view', 'company'),
   p('settings', 'manage_settings', 'company'),
-  p('audit_log', 'view', 'company'),
 ]
 
-function capPermissions(permissions: Permission[], allowed: Permission[]): Permission[] {
-  return permissions.flatMap((permission) => {
-    const grant = allowed.find(
-      (candidate) => candidate.module === permission.module && candidate.action === permission.action,
-    )
-    if (!grant) return []
-    return [{
-      ...permission,
-      scope: scopeRank(permission.scope) > scopeRank(grant.scope) ? grant.scope : permission.scope,
-    }]
-  })
-}
-
-export function restrictManagerPermissions(permissions: Permission[]): Permission[] {
-  return capPermissions(permissions, managerPerms)
-}
-
-export function restrictFinanceManagerPermissions(permissions: Permission[]): Permission[] {
-  return capPermissions(permissions, financeManagerPerms)
-}
-
-export function restrictEmployeePermissions(permissions: Permission[]): Permission[] {
-  return capPermissions(permissions, employeePerms)
-}
-
-export function restrictHrPermissions(permissions: Permission[]): Permission[] {
-  return capPermissions(permissions, hrPerms)
-}
-
-export function restrictSystemAdminPermissions(permissions: Permission[]): Permission[] {
-  return capPermissions(permissions, systemAdminPerms).filter(
-    ({ module, action }) => module !== 'audit_log' || action === 'view',
-  )
-}
-
-export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
-  system_admin: systemAdminPerms,
-  hr: hrPerms,
-  finance_manager: financeManagerPerms,
-  manager: managerPerms,
-  employee: employeePerms,
-}
-
-/** Deep-clone default matrix for store seed */
-export function cloneDefaultRolePermissions(): Record<Role, Permission[]> {
-  const roles = Object.keys(ROLE_PERMISSIONS) as Role[]
-  const out = {} as Record<Role, Permission[]>
-  for (const r of roles) {
-    out[r] = ROLE_PERMISSIONS[r].map((perm) => ({ ...perm }))
-  }
-  return out
-}
-
-function restrictRolePermissions(role: Role, permissions: Permission[]): Permission[] {
-  if (role === 'system_admin') return restrictSystemAdminPermissions(permissions)
-  if (role === 'manager') return restrictManagerPermissions(permissions)
-  if (role === 'hr') return restrictHrPermissions(permissions)
-  if (role === 'finance_manager') return restrictFinanceManagerPermissions(permissions)
-  return restrictEmployeePermissions(permissions)
-}
-
-/**
- * Migrate persisted matrices onto the approved ceiling.
- * Removed grants are not silently restored. Only modules absent from the saved
- * role are backfilled from the current defaults.
- */
-export function migrateRolePermissions(
-  raw: Record<string, Permission[]> | null | undefined,
-): Record<Role, Permission[]> {
-  const base = cloneDefaultRolePermissions()
-  if (!raw || typeof raw !== 'object') return base
-  for (const role of Object.keys(base) as Role[]) {
-    if (Array.isArray(raw[role]) && raw[role].length > 0) {
-      let saved = restrictRolePermissions(role, raw[role].map((perm) => ({ ...perm })))
-      const savedModules = new Set(saved.map((perm) => perm.module))
-      for (const def of ROLE_PERMISSIONS[role]) {
-        if (!savedModules.has(def.module)) saved.push({ ...def })
-      }
-      base[role] = restrictRolePermissions(role, saved)
-    }
-  }
-  if (!Array.isArray(raw.finance_manager) || raw.finance_manager.length === 0) {
-    base.finance_manager = ROLE_PERMISSIONS.finance_manager.map((perm) => ({
-      ...perm,
-    }))
-  }
-  return base
-}
+const SYSTEM_ADMIN_PERSONAL_MODULES = new Set(['profile', 'notifications'])
 
 /** Grouped modules for the Settings matrix editor (all app modules + Finance/A/P functions). */
 export const MATRIX_MODULE_GROUPS: {
   id: string
   labelKey: string
-  modules: Module[]
+  modules: import('./types').Module[]
 }[] = [
   {
     id: 'core',
@@ -672,7 +366,7 @@ export const MATRIX_MODULE_GROUPS: {
 ]
 
 /** Flat list used by editors / validation */
-export const MATRIX_MODULES: Module[] = MATRIX_MODULE_GROUPS.flatMap(
+export const MATRIX_MODULES: import('./types').Module[] = MATRIX_MODULE_GROUPS.flatMap(
   (g) => g.modules,
 )
 
@@ -685,6 +379,135 @@ export const MATRIX_ACTIONS: import('./types').Action[] = [
   'export',
   'manage_settings',
 ]
+
+function buildSystemAdminPermissions(): Permission[] {
+  const out: Permission[] = []
+  for (const module of MATRIX_MODULES) {
+    if (module === 'audit_log') {
+      out.push(p('audit_log', 'view', 'company'))
+      continue
+    }
+    const scope = SYSTEM_ADMIN_PERSONAL_MODULES.has(module) ? 'own' : 'company'
+    for (const action of MATRIX_ACTIONS) {
+      out.push(p(module, action, scope))
+    }
+  }
+  return out
+}
+
+const systemAdminPerms: Permission[] = buildSystemAdminPermissions()
+
+function capPermissions(permissions: Permission[], allowed: Permission[]): Permission[] {
+  return permissions.flatMap((permission) => {
+    const grant = allowed.find(
+      (candidate) => candidate.module === permission.module && candidate.action === permission.action,
+    )
+    if (!grant) return []
+    return [{
+      ...permission,
+      scope: scopeRank(permission.scope) > scopeRank(grant.scope) ? grant.scope : permission.scope,
+    }]
+  })
+}
+
+export function restrictManagerPermissions(permissions: Permission[]): Permission[] {
+  return capPermissions(permissions, managerPerms)
+}
+
+export function restrictFinanceManagerPermissions(permissions: Permission[]): Permission[] {
+  return capPermissions(permissions, financeManagerPerms)
+}
+
+export function restrictEmployeePermissions(permissions: Permission[]): Permission[] {
+  return capPermissions(permissions, employeePerms)
+}
+
+export function restrictHrPermissions(permissions: Permission[]): Permission[] {
+  return capPermissions(permissions, hrPerms)
+}
+
+export function restrictSystemAdminPermissions(permissions: Permission[]): Permission[] {
+  return capPermissions(permissions, systemAdminPerms).filter(
+    ({ module, action }) => module !== 'audit_log' || action === 'view',
+  )
+}
+
+export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+  system_admin: systemAdminPerms,
+  hr: hrPerms,
+  finance_manager: financeManagerPerms,
+  manager: managerPerms,
+  employee: employeePerms,
+}
+
+/** Deep-clone default matrix for store seed */
+export function cloneDefaultRolePermissions(): Record<Role, Permission[]> {
+  const roles = Object.keys(ROLE_PERMISSIONS) as Role[]
+  const out = {} as Record<Role, Permission[]>
+  for (const r of roles) {
+    out[r] = ROLE_PERMISSIONS[r].map((perm) => ({ ...perm }))
+  }
+  return out
+}
+
+/** System Admin always keeps the full operational grant set. */
+export function withFullSystemAdminPermissions(
+  matrix: Record<Role, Permission[]>,
+): Record<Role, Permission[]> {
+  return {
+    ...matrix,
+    system_admin: ROLE_PERMISSIONS.system_admin.map((perm) => ({ ...perm })),
+  }
+}
+
+const MATRIX_MODULE_SET = new Set<string>(MATRIX_MODULES)
+const MATRIX_ACTION_SET = new Set<string>(MATRIX_ACTIONS)
+const MATRIX_SCOPE_SET = new Set(['own', 'team', 'department', 'company'])
+
+/** Keep live grants for editable roles. System Admin stays on the full default matrix. */
+export function sanitizeRolePermissions(
+  role: Role,
+  permissions: Permission[],
+): Permission[] {
+  if (role === 'system_admin') {
+    return ROLE_PERMISSIONS.system_admin.map((perm) => ({ ...perm }))
+  }
+  const seen = new Set<string>()
+  const out: Permission[] = []
+  for (const perm of permissions) {
+    if (!MATRIX_MODULE_SET.has(perm.module) || !MATRIX_ACTION_SET.has(perm.action)) {
+      continue
+    }
+    if (!MATRIX_SCOPE_SET.has(perm.scope)) continue
+    if (perm.module === 'audit_log' && perm.action !== 'view') {
+      continue
+    }
+    const key = `${perm.module}:${perm.action}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ module: perm.module, action: perm.action, scope: perm.scope })
+  }
+  return out
+}
+
+/**
+ * Apply a persisted matrix. Saved grants for editable roles are kept as stored.
+ * Removed grants are not restored from defaults.
+ */
+export function migrateRolePermissions(
+  raw: Record<string, Permission[]> | null | undefined,
+): Record<Role, Permission[]> {
+  const base = cloneDefaultRolePermissions()
+  if (!raw || typeof raw !== 'object') return base
+  for (const role of Object.keys(base) as Role[]) {
+    if (!Array.isArray(raw[role])) continue
+    base[role] = sanitizeRolePermissions(
+      role,
+      raw[role].map((perm) => ({ ...perm })),
+    )
+  }
+  return withFullSystemAdminPermissions(base)
+}
 
 /** Sensitive grants that should warn when given broadly */
 export function isSensitiveSystemAdminGrant(

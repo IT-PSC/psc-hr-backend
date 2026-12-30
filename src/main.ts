@@ -1,6 +1,8 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { parseIpRanges } from './common/ip-ranges';
 import { SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import {
@@ -22,8 +24,13 @@ const SWAGGER_UI_OPTIONS = {
 };
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  assertProductionConfig();
+  await assertProductionRedis();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
+
+  const proxies = parseIpRanges(config.get<string>('TRUSTED_PROXY_IPS'), 'TRUSTED_PROXY_IPS');
+  if (proxies.length) app.set('trust proxy', proxies.map(({ value }) => value));
 
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
@@ -40,25 +47,6 @@ async function bootstrap() {
     credentials: true,
   });
 
-  assertProductionConfig({
-    ...process.env,
-    NODE_ENV: config.get<string>('NODE_ENV') ?? process.env.NODE_ENV,
-    JWT_SECRET: config.get<string>('JWT_SECRET') ?? process.env.JWT_SECRET,
-    DATABASE_URL: config.get<string>('DATABASE_URL') ?? process.env.DATABASE_URL,
-    AUTH_DEMO_2FA: config.get<string>('AUTH_DEMO_2FA') ?? process.env.AUTH_DEMO_2FA,
-    REDIS_ENABLED: config.get<string>('REDIS_ENABLED') ?? process.env.REDIS_ENABLED,
-    ALLOW_DEMO_SEED:
-      config.get<string>('ALLOW_DEMO_SEED') ?? process.env.ALLOW_DEMO_SEED,
-  });
-  await assertProductionRedis({
-    ...process.env,
-    NODE_ENV: config.get<string>('NODE_ENV') ?? process.env.NODE_ENV,
-    REDIS_ENABLED: config.get<string>('REDIS_ENABLED') ?? process.env.REDIS_ENABLED,
-    REDIS_HOST: config.get<string>('REDIS_HOST') ?? process.env.REDIS_HOST,
-    REDIS_PORT: config.get<string>('REDIS_PORT') ?? process.env.REDIS_PORT,
-    REDIS_PASSWORD:
-      config.get<string>('REDIS_PASSWORD') ?? process.env.REDIS_PASSWORD,
-  });
   const isProduction =
     (config.get<string>('NODE_ENV') ?? process.env.NODE_ENV) === 'production';
 

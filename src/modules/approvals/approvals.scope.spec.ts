@@ -28,7 +28,11 @@ function setup(type: string, requesterId: string) {
   const prisma = {
     approvalRequest: {
       findUnique: jest.fn().mockResolvedValue(row),
-      findMany: jest.fn().mockResolvedValue([row]),
+      findMany: jest.fn().mockImplementation(({ where }: { where?: { requesterId?: { in?: string[] } } }) => {
+        const ids = where?.requesterId?.in;
+        if (ids && !ids.includes(row.requesterId)) return Promise.resolve([]);
+        return Promise.resolve([row]);
+      }),
       update,
     },
   };
@@ -48,6 +52,7 @@ describe('approval record rules', () => {
     ['hr', 'leave', 'emp-me'],
     ['finance_manager', 'leave', 'emp-other'],
     ['finance_manager', 'expense', 'emp-me'],
+    ['finance_manager', 'expense', 'emp-other'],
     ['system_admin', 'leave', 'emp-me'],
   ])('%s cannot approve %s from %s', async (role, type, requester) => {
     const { service, update } = setup(type, requester);
@@ -60,7 +65,6 @@ describe('approval record rules', () => {
   it.each<[AppRole, string, string]>([
     ['manager', 'leave', 'emp-report'],
     ['hr', 'leave', 'emp-other'],
-    ['finance_manager', 'expense', 'emp-other'],
     ['system_admin', 'leave', 'emp-other'],
   ])('%s can approve %s from %s', async (role, type, requester) => {
     const { service, update } = setup(type, requester);
@@ -73,6 +77,6 @@ describe('approval record rules', () => {
       setup(type, who).service.list(payload('finance_manager'));
     expect((await list('leave', 'emp-other')).items).toHaveLength(0);
     expect((await list('leave', 'emp-me')).items).toHaveLength(1);
-    expect((await list('expense', 'emp-other')).items).toHaveLength(1);
+    expect((await list('expense', 'emp-other')).items).toHaveLength(0);
   });
 });
