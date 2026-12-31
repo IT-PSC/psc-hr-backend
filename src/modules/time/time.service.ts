@@ -111,6 +111,7 @@ export class TimeService {
         hoursWorked: 0,
         overtimeHours: 0,
         status: 'present',
+        ...await this.punchTiming({ employeeId, date, status: 'present', checkIn: null, checkOut: null }),
         checkInMeta: null,
         checkOutMeta: null,
         timezone: PHNOM_PENH_TZ,
@@ -179,8 +180,10 @@ export class TimeService {
     const endTime = scheduledEnd + (workEnd < workStart ? 86_400_000 : 0);
     const minutes = (ms: number) => Math.max(0, Math.floor(ms / 60_000));
     return {
+      scheduledStart: workStart,
+      scheduledEnd: workEnd,
       lateCheckInMinutes: late ? minutes(late.getTime() - scheduledStart) : null,
-      earlyCheckOutMinutes: row.checkOut ? minutes(endTime - row.checkOut.getTime()) : null,
+      earlyCheckOutMinutes: row.checkOut ? minutes(endTime - Math.floor(row.checkOut.getTime() / 60_000) * 60_000) : null,
     };
   }
 
@@ -272,7 +275,7 @@ export class TimeService {
     return { ...this.mapRow(row), ...await this.punchTiming(row) };
   }
 
-  async checkOut(payload: JwtPayload) {
+  async checkOut(payload: JwtPayload, meta?: Record<string, unknown>, position?: PunchPosition) {
     const employeeId = this.assertCanPunch(payload);
     const now = new Date();
     const date = todayYmdPhnomPenh(now);
@@ -288,11 +291,13 @@ export class TimeService {
       throw new BadRequestException('Check-out must be after check-in');
     }
 
+    const { settings, offices } = await this.readPunchPolicy();
+    const checkOutMeta = punchMetadata(settings, offices, meta, position, 'out');
     const hoursWorked = this.calcHours(existing.checkIn, now);
     const overtimeHours = Math.max(0, Math.round((hoursWorked - 8) * 100) / 100);
     await this.prisma.attendanceDay.updateMany({
       where: { id: existing.id, checkIn: existing.checkIn, checkOut: null },
-      data: { checkOut: now, hoursWorked, overtimeHours },
+      data: { checkOut: now, checkOutMeta, hoursWorked, overtimeHours },
     });
     const saved = await this.prisma.attendanceDay.findUniqueOrThrow({ where: { id: existing.id } });
     if (!saved.checkOut) {

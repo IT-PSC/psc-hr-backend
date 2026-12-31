@@ -2,6 +2,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsInt,
+  IsIn,
+  Matches,
   IsOptional,
   IsString,
   Max,
@@ -16,11 +18,11 @@ export class CreateCycleDto {
   name!: string;
 
   @ApiProperty({ example: '2026-01-01' })
-  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   startDate!: string;
 
   @ApiProperty({ example: '2026-12-31' })
-  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   endDate!: string;
 
   @ApiPropertyOptional({ default: 5 })
@@ -29,6 +31,11 @@ export class CreateCycleDto {
   @Min(1)
   @Max(10)
   ratingScale?: number;
+
+  @ApiPropertyOptional({ enum: ['draft', 'open'] })
+  @IsOptional()
+  @IsIn(['draft', 'open'])
+  status?: 'draft' | 'open';
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
@@ -40,13 +47,30 @@ export class CreateCycleDto {
 export class UpdateCycleDto {
   @ApiPropertyOptional({ enum: ['draft', 'open', 'closed'] })
   @IsOptional()
-  @IsString()
-  status?: string;
+  @IsIn(['draft', 'open', 'closed'])
+  status?: 'draft' | 'open' | 'closed';
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  endDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  ratingScale?: number;
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
