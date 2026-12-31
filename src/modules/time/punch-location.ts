@@ -19,6 +19,7 @@ export function punchMetadata(
   offices: PunchOffice[],
   input: Record<string, unknown> = {},
   position?: PunchPosition,
+  action: 'in' | 'out' = 'in',
 ): Prisma.InputJsonObject {
   const method = input.method ?? 'button';
   if (method !== 'button' && method !== 'qr') {
@@ -27,7 +28,7 @@ export function punchMetadata(
 
   const locationEnabled = settings?.checkInAllowLocation ?? false;
   if (
-    (method === 'button' && settings?.checkInAllowButton === false && !locationEnabled) ||
+    (action === 'in' && method === 'button' && settings?.checkInAllowButton === false && !locationEnabled) ||
     (method === 'qr' && settings?.checkInAllowQr === false)
   ) {
     throw new BadRequestException('This attendance method is disabled');

@@ -83,8 +83,8 @@ export class TimeController {
   @UseGuards(AttendanceNetworkGuard)
   @RequirePermission('attendance', 'create')
   @ApiOperation({ summary: 'Check out (persisted)' })
-  checkOut(@CurrentUser() user: JwtPayload) {
-    return this.time.checkOut(user);
+  checkOut(@CurrentUser() user: JwtPayload, @Body() body?: PunchMetaDto) {
+    return this.time.checkOut(user, body?.meta, body?.position);
   }
 
   @Get('reconcile')

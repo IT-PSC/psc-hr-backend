@@ -24,7 +24,7 @@ export class PunchMetaDto {
   @IsObject()
   meta?: Record<string, unknown>;
 
-  @ApiPropertyOptional({ description: 'Check-in coordinates used for geofence validation and retained for accepted outside-office punches' })
+  @ApiPropertyOptional({ description: 'Punch coordinates used for geofence validation and retained for accepted outside-office punches' })
   @IsOptional()
   @IsObject()
   @ValidateNested()
