@@ -86,6 +86,9 @@ model Employee {
   surveyParticipations PulseSurveyParticipation[]
   nationality  String?
   idNumber     String?
+  passportNo   String?
+  visaNo       String?
+  workPermitNo String?
   address      String?
   avatarColor  String?
   avatarUrl    String?

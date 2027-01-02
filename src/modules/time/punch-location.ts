@@ -77,9 +77,11 @@ export function punchMetadata(
     officeName: hit.office.name,
     insideGeofence: inside,
     distanceRoundedM: Math.round(hit.metres / 10) * 10,
-    ...(!inside ? {
+    ...(inside ? {
+      officePosition: { latitude: hit.office.latitude, longitude: hit.office.longitude },
+    } : {
       outsideReason: outsideReason.slice(0, 1000),
       outsidePosition: { latitude: position.latitude, longitude: position.longitude, accuracy: position.accuracy },
-    } : {}),
+    }),
   };
 }

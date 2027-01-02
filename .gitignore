@@ -56,3 +56,6 @@ offhost-backups/
 .turbo/
 .eslintcache
 
+
+# Generated local demo attachments
+/storage/demo-*.txt
