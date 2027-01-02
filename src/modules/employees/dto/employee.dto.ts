@@ -106,6 +106,21 @@ export class CreateEmployeeDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  passportNo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  visaNo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  workPermitNo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   address?: string;
 
   @ApiPropertyOptional()

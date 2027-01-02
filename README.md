@@ -25,7 +25,6 @@ cp .env.example .env
 
 npm install
 npx prisma migrate deploy
-npx prisma db seed
 npm run start:dev
 ```
 
@@ -42,6 +41,32 @@ SPA:
 # hr-system/.env
 VITE_API_BASE_URL=http://localhost:3001/api
 ```
+
+## Dedicated demo seed
+
+The seed is a reset for a dedicated database. It requires `ALLOW_DEMO_SEED=true` and a loopback database name ending in `_demo` or `_uat`. Configure separate local file storage for the demo. For the local demo instance provisioned in this workspace, run from the backend directory:
+
+```sh
+export DATABASE_URL="postgresql://m4:$(cat ../.demo-local/db-password)@127.0.0.1:55438/psc_hrm_demo"
+export DIRECT_URL="$DATABASE_URL"
+export FILE_STORAGE_DIR="$PWD/../.demo-local/storage"
+npx prisma migrate deploy
+ALLOW_DEMO_SEED=true npm run prisma:seed
+```
+
+Use `ALLOW_DEMO_SEED=true npm run prisma:seed:missing` with the same overrides to add the module fixtures to an existing demo without a reset. For the demo AP document `DEMO-AP-002`, sign in as `ap-checker@psc.local` to check it and `ap-approver@psc.local` to approve it. These demo-only accounts use the documented demo password and OTP.
+
+For the existing Docker Compose development database at `localhost:5434/psc_hr`, use `ALLOW_DEMO_SEED=true npm run prisma:seed:local-demo` with that database configured in `.env`. The command verifies the original demo accounts and employee IDs before adding fixtures. It preserves existing records and workflow progress.
+
+To browse it, keep those environment overrides and start the API locally with external services disabled:
+
+```sh
+REDIS_ENABLED=false FIREBASE_PUSH_ENABLED=false TELEGRAM_BOT_TOKEN= \
+  CLOUDINARY_URL= CLOUDINARY_CLOUD_NAME= CLOUDINARY_API_KEY= CLOUDINARY_API_SECRET= \
+  AUTH_DEMO_2FA=true npm run start:dev
+```
+
+Point the frontend's `VITE_API_BASE_URL` at the local API. Set `DEMO_REFERENCE_DATE` to a date in YYYY-MM-DD format to reproduce the same six preceding complete months.
 
 ## Demo logins
 

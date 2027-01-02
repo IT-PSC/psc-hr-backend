@@ -22,6 +22,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "prisma db seed",
+    "prisma:seed:missing": "ts-node prisma/seed-demo-additive.ts",
+    "prisma:seed:local-demo": "ts-node prisma/seed-local-demo.ts",
     "start:api": "nest start --watch",
     "qa:api": "python3 scripts/qa-api-full.py --base http://127.0.0.1:3001/api",
     "docker:up": "docker compose up -d",

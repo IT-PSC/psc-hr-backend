@@ -23,6 +23,7 @@ import {
 const employeeInclude = {
   department: true,
   position: true,
+  manager: { select: { id: true, firstName: true, lastName: true } },
   user: { include: { roles: true } },
 } as const;
 
@@ -532,6 +533,9 @@ export class EmployeesService {
       dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
       nationality: dto.nationality,
       idNumber: dto.idNumber,
+      passportNo: dto.passportNo,
+      visaNo: dto.visaNo,
+      workPermitNo: dto.workPermitNo,
       address: dto.address,
       avatarColor: dto.avatarColor,
       avatarUrl: dto.avatarUrl,
@@ -570,6 +574,9 @@ export class EmployeesService {
       data.dateOfBirth = dto.dateOfBirth ? new Date(dto.dateOfBirth) : null;
     if (dto.nationality !== undefined) data.nationality = dto.nationality;
     if (dto.idNumber !== undefined) data.idNumber = dto.idNumber;
+    if (dto.passportNo !== undefined) data.passportNo = dto.passportNo;
+    if (dto.visaNo !== undefined) data.visaNo = dto.visaNo;
+    if (dto.workPermitNo !== undefined) data.workPermitNo = dto.workPermitNo;
     if (dto.address !== undefined) data.address = dto.address;
     if (dto.avatarColor !== undefined) data.avatarColor = dto.avatarColor;
     if (dto.avatarUrl !== undefined) data.avatarUrl = dto.avatarUrl;

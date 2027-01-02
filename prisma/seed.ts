@@ -3,6 +3,8 @@ import * as bcrypt from 'bcrypt';
 import { mkdirSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
 import { ROLE_PERMISSIONS } from '../src/common/roles/matrix';
+import { demoReferenceDate, seedDemoEmployeeRequests, seedDemoHistory } from './demo-history';
+import { assertDemoTarget, seedDemoModules } from './demo-module-fixtures';
 import type { AppRole as RoleName } from '../src/common/roles/types';
 
 const prisma = new PrismaClient();
@@ -10,14 +12,11 @@ const prisma = new PrismaClient();
 const PASSWORD = 'Password123!';
 
 async function main() {
-  if (
-    process.env.NODE_ENV === 'production' ||
-    (process.env.ALLOW_DEMO_SEED ?? 'true').toLowerCase() === 'false'
-  ) {
-    throw new Error('Refusing to seed demo accounts outside local/UAT');
-  }
+  assertDemoTarget();
+  const reference = demoReferenceDate();
   console.log('Seeding PSC HR…');
 
+  await prisma.orgChartDraft.deleteMany();
   await prisma.telegramOutbox.deleteMany();
   await prisma.incentiveAward.deleteMany();
   await prisma.salaryIncreaseRequest.deleteMany();
@@ -711,7 +710,7 @@ async function main() {
     await prisma.leaveType.create({ data: lt });
   }
 
-  const year = new Date().getFullYear();
+  const year = Number(reference.slice(0, 4));
   const empIds = [
     adminEmp.id,
     cooEmp.id,
@@ -1920,6 +1919,13 @@ async function main() {
   });
 
   console.log('Created P14 QA fixtures (file, lifecycle tasks, performance, finance drafts)');
+  await seedDemoHistory(
+    prisma,
+    { hr: hrEmp.id, admin: adminEmp.id, finance: financeEmp.id },
+    reference,
+  );
+  await seedDemoEmployeeRequests(prisma, employeeEmp.id, managerEmp.id, hrEmp.id, reference);
+  await seedDemoModules(prisma, reference);
   console.log('Done.');
 }
 
